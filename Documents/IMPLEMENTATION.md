@@ -47,8 +47,8 @@ Kerjakan satu fase per sesi AI di VS Code. Jangan lompat ke fase berikutnya sebe
 
 ## Fase 5 — OS Integrations (Share Sheet, Widget, Notifikasi 7 Hari)
 
-- [ ] Tambahkan `intent-filter` `ACTION_SEND` di `AndroidManifest.xml` & handler di `MainActivity.kt`.
-- [ ] Buat `TasksWidget.kt`, `TasksWidgetReceiver.kt`, dan `ToggleTaskAction.kt` (Jetpack Glance `4x2`).
-- [ ] Buat `OverdueCheckWorker.kt` & `NotificationHelper.kt` (tombol `Selesai` & `Tunda 3 Hari`).
-- [ ] Daftarkan `WorkManager` periodik 12 jam di `StashApp.kt`.
+- [x] Tambahkan `intent-filter` `ACTION_SEND` di `AndroidManifest.xml` & handler di `MainActivity.kt`.
+- [x] Buat `TasksWidget.kt`, `TasksWidgetReceiver.kt`, dan `ToggleTaskAction.kt` (Jetpack Glance `4x2`).
+- [x] Buat `OverdueCheckWorker.kt` & `NotificationHelper.kt` (tombol `Selesai` & `Tunda 3 Hari`).
+- [x] Daftarkan `WorkManager` periodik 12 jam di `StashApp.kt`.
 - **Verify:** `./gradlew assembleDebug` + tes pasang widget di Home Screen & tes _Share_ dari galeri/browser.

@@ -1,21 +1,31 @@
 package com.stash.app
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.stash.app.data.local.ItemType
 import com.stash.app.ui.components.AmbientMeshBackground
 import com.stash.app.ui.components.FloatingBottomBar
 import com.stash.app.ui.components.QuickCaptureSheet
@@ -29,12 +39,22 @@ import com.stash.app.ui.profile.ProfileViewModel
 import com.stash.app.ui.tasks.TasksScreen
 import com.stash.app.ui.tasks.TasksViewModel
 import com.stash.app.ui.theme.StashTheme
+import com.stash.app.worker.NotificationHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val repository = (application as StashApp).container.repository
+        val container = (application as StashApp).container
+        val repository = container.repository
+
+        if (savedInstanceState == null) {
+            handleShareIntent(intent, container)
+        }
 
         setContent {
             StashTheme {
@@ -56,6 +76,21 @@ class MainActivity : ComponentActivity() {
                 val notesState by notesViewModel.uiState.collectAsStateWithLifecycle()
                 val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
 
+                var requestedNotificationPermission by rememberSaveable { mutableStateOf(false) }
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { }
+
+                LaunchedEffect(Unit) {
+                    if (!requestedNotificationPermission &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !NotificationHelper.hasNotificationPermission(this@MainActivity)
+                    ) {
+                        requestedNotificationPermission = true
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
@@ -71,6 +106,14 @@ class MainActivity : ComponentActivity() {
 
                 var selectedTab by rememberSaveable { mutableStateOf(StashTab.HOME) }
                 var showQuickCapture by rememberSaveable { mutableStateOf(false) }
+                val openNotesOnShare by container.openNotesOnShareSignal.collectAsStateWithLifecycle()
+
+                LaunchedEffect(openNotesOnShare) {
+                    if (openNotesOnShare) {
+                        selectedTab = StashTab.NOTES
+                        container.openNotesOnShareSignal.value = false
+                    }
+                }
 
                 AmbientMeshBackground {
                     when (selectedTab) {
@@ -150,6 +193,55 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent, (application as StashApp).container)
+    }
+
+    private fun handleShareIntent(intent: Intent?, container: AppContainer) {
+        if (intent?.action != Intent.ACTION_SEND) return
+
+        val mime = intent.type.orEmpty()
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
+        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        val streamUri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        // Clear action immediately so configuration changes do not re-import the same share.
+        intent.action = null
+
+        val itemType = when {
+            streamUri == null -> ItemType.TEXT
+            mime.startsWith("image/") -> ItemType.IMAGE
+            mime.startsWith("video/") -> ItemType.VIDEO
+            mime.startsWith("audio/") -> ItemType.AUDIO
+            else -> ItemType.TEXT
+        }
+
+        if (itemType == ItemType.TEXT && subject.isBlank() && sharedText.isBlank()) return
+
+        val appContext = applicationContext
+        // Run copy/insert on appScope so activity recreation does not cancel large media imports.
+        container.appScope.launch {
+            runCatching {
+                container.repository.saveNote(
+                    type = itemType,
+                    title = subject,
+                    content = sharedText,
+                    mediaUri = streamUri
+                )
+            }.onSuccess {
+                container.openNotesOnShareSignal.value = true
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(appContext, "Tersimpan ke Notes Vault", Toast.LENGTH_SHORT).show()
+                }
+            }.onFailure {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(appContext, "Gagal menyimpan kiriman ke Stash", Toast.LENGTH_SHORT).show()
                 }
             }
         }

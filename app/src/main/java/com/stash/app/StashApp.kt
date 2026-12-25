@@ -6,9 +6,21 @@ import com.stash.app.data.local.AppDatabase
 import com.stash.app.data.media.MediaStorageHelper
 import com.stash.app.data.prefs.ProfilePreferences
 import com.stash.app.data.repository.StashRepository
+import com.stash.app.widget.TasksWidget
+import com.stash.app.worker.NotificationHelper
+import com.stash.app.worker.OverdueCheckWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
+
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val openNotesOnShareSignal: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     val database: AppDatabase by lazy { AppDatabase.getInstance(appContext) }
     val mediaStorageHelper: MediaStorageHelper by lazy { MediaStorageHelper(appContext) }
@@ -19,7 +31,12 @@ class AppContainer(context: Context) {
             noteDao = database.noteDao(),
             categoryDao = database.categoryDao(),
             mediaHelper = mediaStorageHelper,
-            profilePrefs = profilePreferences
+            profilePrefs = profilePreferences,
+            onTasksChanged = { TasksWidget.refreshAll(appContext) },
+            onTaskSettled = { taskId -> NotificationHelper.cancelTaskNotification(appContext, taskId) },
+            onNotificationSettingsChanged = { enabled, hour ->
+                OverdueCheckWorker.updateSchedule(appContext, enabled, hour)
+            }
         )
     }
 }
@@ -31,5 +48,12 @@ class StashApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        NotificationHelper.ensureChannel(this)
+        container.appScope.launch {
+            val profile = container.profilePreferences.profileFlow.first()
+            if (profile.notificationsEnabled) {
+                OverdueCheckWorker.schedulePeriodic(this@StashApp, targetHour = profile.notificationHour)
+            }
+        }
     }
 }

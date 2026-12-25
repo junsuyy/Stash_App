@@ -24,7 +24,10 @@ class StashRepository(
     private val noteDao: NoteDao,
     private val categoryDao: CategoryDao,
     private val mediaHelper: MediaStorageHelper,
-    private val profilePrefs: ProfilePreferences
+    private val profilePrefs: ProfilePreferences,
+    private val onTasksChanged: suspend () -> Unit = {},
+    private val onTaskSettled: (Long) -> Unit = {},
+    private val onNotificationSettingsChanged: (Boolean, Int) -> Unit = { _, _ -> }
 ) {
     val profileFlow: Flow<UserProfile> = profilePrefs.profileFlow
 
@@ -81,14 +84,28 @@ class StashRepository(
         categoryId: Long? = null,
         subTaskTitles: List<String> = emptyList()
     ): Long {
-        val copiedMediaPath = mediaUri?.let { mediaHelper.copyUriToInternalStorage(it) }
+        val copiedMediaPath = if (type != ItemType.AUDIO) {
+            mediaUri?.let { mediaHelper.copyUriToInternalStorage(it) }
+        } else {
+            null
+        }
+        val resolvedAudioPath = internalAudioPath ?: if (type == ItemType.AUDIO) {
+            mediaUri?.let { mediaHelper.copyUriToInternalStorage(it, prefix = "voice", fallbackExt = "m4a") }
+        } else {
+            null
+        }
+        if (mediaUri != null && copiedMediaPath == null && resolvedAudioPath == null &&
+            title.isBlank() && content.isBlank()
+        ) {
+            throw IllegalStateException("Media file could not be copied to internal storage.")
+        }
         val noteId = noteDao.insertNote(
             NoteEntity(
                 type = type,
                 title = title.trim(),
                 content = content.trim(),
                 mediaPath = copiedMediaPath,
-                audioPath = internalAudioPath,
+                audioPath = resolvedAudioPath,
                 categoryId = categoryId
             )
         )
@@ -101,16 +118,21 @@ class StashRepository(
         if (cleanSubTasks.isNotEmpty()) {
             noteDao.insertSubTasks(cleanSubTasks)
         }
+        if (type == ItemType.TASK) onTasksChanged()
         return noteId
     }
 
     suspend fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
         val completedAt = if (completed) System.currentTimeMillis() else null
         noteDao.setTaskCompleted(taskId, completed, completedAt)
+        if (completed) onTaskSettled(taskId)
+        onTasksChanged()
     }
 
     suspend fun snoozeTaskThreeDays(taskId: Long, nowMs: Long = System.currentTimeMillis()) {
         noteDao.snoozeTask(taskId, nowMs + SNOOZE_DURATION_MS)
+        onTaskSettled(taskId)
+        onTasksChanged()
     }
 
     suspend fun markOverdueNotified(taskId: Long) {
@@ -122,6 +144,10 @@ class StashRepository(
         noteDao.deleteNoteById(noteId)
         mediaHelper.deleteFileIfInternal(existing?.mediaPath)
         mediaHelper.deleteFileIfInternal(existing?.audioPath)
+        if (existing?.type == ItemType.TASK) {
+            onTaskSettled(noteId)
+            onTasksChanged()
+        }
     }
 
     suspend fun addSubTask(noteId: Long, title: String, sortOrder: Int = 0): Long {
@@ -146,10 +172,12 @@ class StashRepository(
 
     suspend fun updateCategory(category: CategoryEntity) {
         categoryDao.update(category)
+        onTasksChanged()
     }
 
     suspend fun deleteCategory(category: CategoryEntity) {
         categoryDao.delete(category)
+        onTasksChanged()
     }
 
     fun createAudioOutputFile(): File = mediaHelper.createAudioFile()
@@ -168,8 +196,10 @@ class StashRepository(
         return path
     }
 
-    suspend fun updateNotificationSettings(enabled: Boolean, hour: Int) =
+    suspend fun updateNotificationSettings(enabled: Boolean, hour: Int) {
         profilePrefs.updateNotificationSettings(enabled, hour)
+        onNotificationSettingsChanged(enabled, hour)
+    }
 
     companion object {
         const val OVERDUE_AGE_MS: Long = 7L * 24L * 60L * 60L * 1000L

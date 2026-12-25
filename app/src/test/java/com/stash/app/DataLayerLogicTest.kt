@@ -3,9 +3,11 @@ package com.stash.app
 import com.stash.app.data.local.dao.CompletedTaskStamp
 import com.stash.app.data.repository.StashRepository
 import com.stash.app.ui.components.heatmapLevelForCount
+import com.stash.app.worker.OverdueCheckWorker
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 class DataLayerLogicTest {
@@ -67,5 +69,14 @@ class DataLayerLogicTest {
 
         val flagged = StashRepository.overdueCompletionDays(records, zone)
         assertEquals(setOf(dayOne), flagged)
+    }
+
+    @Test
+    fun calculateInitialDelayMinutesTargetsSameDayOrNextDayHour() {
+        val morning = LocalDateTime.of(2026, 12, 26, 7, 30)
+        assertEquals(90L, OverdueCheckWorker.calculateInitialDelayMinutes(9, morning))
+
+        val evening = LocalDateTime.of(2026, 12, 26, 10, 0)
+        assertEquals(23L * 60L, OverdueCheckWorker.calculateInitialDelayMinutes(9, evening))
     }
 }
