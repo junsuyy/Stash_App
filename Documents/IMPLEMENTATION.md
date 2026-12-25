@@ -5,11 +5,11 @@ Kerjakan satu fase per sesi AI di VS Code. Jangan lompat ke fase berikutnya sebe
 ---
 
 ## Fase 0 — Project Setup & Assets
-- [ ] Pastikan project Android Kotlin + Compose sudah terbuka di VS Code.
-- [ ] Kunci dependency di `gradle/libs.versions.toml` (Compose, Material 3, Room + KSP, DataStore, Jetpack Glance, WorkManager).
-- [ ] Masukkan file font `mona_sans_*.ttf` dan `geist_mono_*.ttf` ke `app/src/main/res/font/`.
-- [ ] Masukkan SVG ikon Hugeicons (converted ke Vector XML) ke `app/src/main/res/drawable/`.
-- [ ] Taruh 5 file dokumentasi (`PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `AGENTS.md`, `IMPLEMENTATION_PLAN.md`) di root proyek.
+- [x] Pastikan project Android Kotlin + Compose sudah terbuka di VS Code.
+- [x] Kunci dependency di `gradle/libs.versions.toml` (Compose, Material 3, Room + KSP, DataStore, Jetpack Glance, WorkManager).
+- [x] Masukkan file font `mona_sans_*.ttf` dan `geist_mono_*.ttf` ke `app/src/main/res/font/`.
+- [x] Masukkan SVG ikon Hugeicons (converted ke Vector XML) ke `app/src/main/res/drawable/`.
+- [ ] Taruh 5 file dokumentasi (`PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `AGENTS.md`, `IMPLEMENTATION_PLAN.md`) di root proyek. *(Catatan: `AGENTS.md` di root; 4 dokumen lain di `Documents/`)*
 - **Verify:** `./gradlew assembleDebug`
 
 ## Fase 1 — Data Layer (Room + Media + Preferences)
