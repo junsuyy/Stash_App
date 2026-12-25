@@ -19,6 +19,11 @@ data class BentoStats(
     val totalTasksCount: Int = 0
 )
 
+data class CompletedTaskStamp(
+    val createdAt: Long,
+    val completedAt: Long
+)
+
 @Dao
 interface NoteDao {
     @Transaction
@@ -26,11 +31,11 @@ interface NoteDao {
     fun observeNotesFeed(): Flow<List<NoteWithDetails>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE type IN ('IMAGE', 'VIDEO') ORDER BY createdAt DESC")
+    @Query("SELECT * FROM notes WHERE type IN ('IMAGE', 'VIDEO') OR (type != 'TASK' AND mediaPath IS NOT NULL) ORDER BY createdAt DESC")
     fun observeMediaNotes(): Flow<List<NoteWithDetails>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE type = 'AUDIO' OR audioPath IS NOT NULL ORDER BY createdAt DESC")
+    @Query("SELECT * FROM notes WHERE type = 'AUDIO' OR (type != 'TASK' AND audioPath IS NOT NULL) ORDER BY createdAt DESC")
     fun observeAudioNotes(): Flow<List<NoteWithDetails>>
 
     @Transaction
@@ -78,6 +83,17 @@ interface NoteDao {
         """
     )
     fun observeBentoStats(overdueCutoffMs: Long): Flow<BentoStats>
+
+    @Query(
+        """
+        SELECT createdAt, completedAt FROM notes
+        WHERE type = 'TASK'
+          AND isCompleted = 1
+          AND completedAt IS NOT NULL
+          AND completedAt >= :sinceMs
+        """
+    )
+    fun observeCompletedTaskRecords(sinceMs: Long): Flow<List<CompletedTaskStamp>>
 
     @Query(
         """

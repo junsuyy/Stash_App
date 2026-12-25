@@ -1,0 +1,673 @@
+package com.stash.app.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.stash.app.R
+import com.stash.app.data.local.CategoryEntity
+import com.stash.app.data.local.ItemType
+import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashRadii
+import com.stash.app.ui.theme.StashTextStyles
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.URLConnection
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+fun decodeSampledBitmap(file: File, reqSizePx: Int): Bitmap? {
+    if (!file.exists()) return null
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        var inSampleSize = 1
+        while (bounds.outWidth / (inSampleSize * 2) >= reqSizePx &&
+            bounds.outHeight / (inSampleSize * 2) >= reqSizePx
+        ) {
+            inSampleSize *= 2
+        }
+        BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
+        )
+    }.getOrNull()
+}
+
+fun loadVideoThumbnail(file: File): Bitmap? {
+    if (!file.exists()) return null
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(file.absolutePath)
+        retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    } catch (_: Exception) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
+}
+
+fun isVideoPath(path: String, itemType: ItemType): Boolean {
+    if (itemType == ItemType.VIDEO) return true
+    val mime = URLConnection.guessContentTypeFromName(path) ?: return false
+    return mime.startsWith("video/")
+}
+
+@Composable
+fun CategoryBadgeChip(
+    category: CategoryEntity,
+    modifier: Modifier = Modifier,
+    backgroundColor: Color = Color.White
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(StashRadii.Chip))
+            .background(backgroundColor)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(Color(category.colorHex))
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = category.name,
+            style = StashTextStyles.LabelMuted,
+            color = StashColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun TaskAgeBadge(
+    createdAt: Long,
+    nowMs: Long,
+    modifier: Modifier = Modifier,
+    defaultBg: Color = Color.White
+) {
+    val ageDays = TimeUnit.MILLISECONDS.toDays((nowMs - createdAt).coerceAtLeast(0L))
+    val ageText = when {
+        ageDays >= 7 -> "${ageDays}d overdue"
+        ageDays == 0L -> "Hari ini"
+        else -> "${ageDays}d"
+    }
+    val (badgeBg, badgeFg) = when {
+        ageDays >= 7 -> StashColors.StatusOverdueSoftBg to StashColors.StatusOverdueText
+        ageDays >= 5 -> StashColors.StatusWarningSoftBg to StashColors.StatusWarningText
+        else -> defaultBg to StashColors.TextSecondaryOnAmbient
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(StashRadii.Chip))
+            .background(badgeBg)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = ageText,
+            style = StashTextStyles.MonoMeta,
+            color = badgeFg
+        )
+    }
+}
+
+@Composable
+fun MediaAttachmentCard(
+    mediaPath: String,
+    itemType: ItemType,
+    modifier: Modifier = Modifier
+) {
+    val file = remember(mediaPath) { File(mediaPath) }
+    val isVideo = remember(mediaPath, itemType) { isVideoPath(mediaPath, itemType) }
+    var showPreviewDialog by remember { mutableStateOf(false) }
+
+    val thumbnail by produceState<Bitmap?>(initialValue = null, key1 = mediaPath, key2 = isVideo) {
+        value = withContext(Dispatchers.IO) {
+            if (isVideo) loadVideoThumbnail(file) else decodeSampledBitmap(file, reqSizePx = 720)
+        }
+    }
+
+    val shape = RoundedCornerShape(StashRadii.TaskCard)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(shape)
+            .background(StashColors.SurfaceMuted, shape)
+            .clickable(enabled = file.exists(), role = Role.Button) {
+                showPreviewDialog = true
+            }
+            .semantics {
+                contentDescription = if (isVideo) "Putar video lampiran" else "Lihat foto lampiran"
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        val loaded = thumbnail
+        if (loaded != null) {
+            Image(
+                bitmap = loaded.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                painter = painterResource(
+                    id = if (isVideo) R.drawable.ic_video_rounded else R.drawable.ic_image_rounded
+                ),
+                contentDescription = null,
+                tint = StashColors.TextSecondaryOnAmbient,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+
+        if (isVideo) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(StashColors.FabObsidian.copy(alpha = 0.78f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_play_rounded),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+
+    if (showPreviewDialog) {
+        if (isVideo) {
+            VideoPlayerDialog(
+                videoFile = file,
+                onDismiss = { showPreviewDialog = false }
+            )
+        } else {
+            ImagePreviewDialog(
+                imageFile = file,
+                onDismiss = { showPreviewDialog = false }
+            )
+        }
+    }
+}
+
+@Composable
+fun ErrorBanner(
+    message: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(StashRadii.TaskCard))
+            .background(StashColors.StatusOverdueSoftBg)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = message,
+            style = StashTextStyles.LabelMuted,
+            color = StashColors.StatusOverdueText,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = onDismiss) {
+            Text("Tutup", color = StashColors.StatusOverdueText)
+        }
+    }
+}
+
+@Composable
+fun AudioMiniPlayer(
+    audioPath: String,
+    modifier: Modifier = Modifier
+) {
+    val file = remember(audioPath) { File(audioPath) }
+    var player by remember(audioPath) { mutableStateOf<MediaPlayer?>(null) }
+    var isPlaying by remember(audioPath) { mutableStateOf(false) }
+    var durationMs by remember(audioPath) { mutableIntStateOf(0) }
+    var positionMs by remember(audioPath) { mutableIntStateOf(0) }
+    var playbackError by remember(audioPath) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(audioPath) {
+        if (!file.exists()) {
+            playbackError = "File audio tidak ditemukan."
+            return@LaunchedEffect
+        }
+        var prepared: MediaPlayer? = null
+        try {
+            prepared = withContext(Dispatchers.IO) {
+                MediaPlayer().apply {
+                    setDataSource(file.absolutePath)
+                    prepare()
+                }
+            }
+            durationMs = prepared.duration.coerceAtLeast(0)
+            prepared.setOnCompletionListener { mp ->
+                isPlaying = false
+                positionMs = 0
+                runCatching { mp.seekTo(0) }
+            }
+            player = prepared
+            prepared = null
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            playbackError = "Gagal memuat file audio."
+        } finally {
+            runCatching { prepared?.release() }
+        }
+    }
+
+    LaunchedEffect(player, isPlaying) {
+        val active = player ?: return@LaunchedEffect
+        while (isPlaying) {
+            positionMs = runCatching { active.currentPosition }.getOrDefault(0)
+            delay(250L)
+        }
+    }
+
+    DisposableEffect(player) {
+        val active = player
+        onDispose {
+            runCatching {
+                if (active?.isPlaying == true) active.stop()
+                active?.release()
+            }
+        }
+    }
+
+    val shape = RoundedCornerShape(StashRadii.Chip)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(StashColors.SurfaceMuted, shape)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        if (playbackError != null) {
+            Text(
+                text = playbackError.orEmpty(),
+                style = StashTextStyles.LabelMuted,
+                color = StashColors.StatusOverdueText
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = {
+                        val active = player ?: return@IconButton
+                        if (isPlaying) {
+                            runCatching { active.pause() }
+                            isPlaying = false
+                        } else {
+                            runCatching { active.start() }
+                                .onSuccess { isPlaying = true }
+                                .onFailure { playbackError = "Gagal memutar audio." }
+                        }
+                    },
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(StashColors.AccentSoftBg)
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            id = if (isPlaying) R.drawable.ic_pause_rounded else R.drawable.ic_play_rounded
+                        ),
+                        contentDescription = if (isPlaying) "Jeda voice note" else "Putar voice note",
+                        tint = StashColors.AccentPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    val progress = if (durationMs > 0) {
+                        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = StashColors.AccentPrimary,
+                        trackColor = StashColors.BorderSubtle
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Voice Note",
+                            style = StashTextStyles.LabelMuted,
+                            color = StashColors.TextPrimary
+                        )
+                        Text(
+                            text = "${formatMillis(positionMs)} / ${formatMillis(durationMs)}",
+                            style = StashTextStyles.MonoMeta,
+                            color = StashColors.TextSecondaryOnAmbient
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImagePreviewDialog(
+    imageFile: File,
+    onDismiss: () -> Unit
+) {
+    val loadState by produceState<Pair<Boolean, Bitmap?>>(
+        initialValue = true to null,
+        key1 = imageFile.absolutePath
+    ) {
+        val decoded = withContext(Dispatchers.IO) { decodeSampledBitmap(imageFile, reqSizePx = 1440) }
+        value = false to decoded
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            shape = RoundedCornerShape(StashRadii.BentoCard),
+            color = StashColors.SurfaceSolid
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                val (isLoading, loaded) = loadState
+                when {
+                    isLoading -> Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = StashColors.AccentPrimary,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Memuat foto...",
+                            style = StashTextStyles.BodyText,
+                            color = StashColors.TextSecondaryOnAmbient
+                        )
+                    }
+
+                    loaded != null -> Image(
+                        bitmap = loaded.asImageBitmap(),
+                        contentDescription = "Preview foto",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(loaded.width.toFloat() / loaded.height.coerceAtLeast(1).toFloat())
+                            .clip(RoundedCornerShape(StashRadii.TaskCard))
+                    )
+
+                    else -> Text(
+                        text = "Foto gagal dimuat.",
+                        style = StashTextStyles.BodyText,
+                        color = StashColors.StatusOverdueText
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Tutup", color = StashColors.AccentPrimary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoPlayerDialog(
+    videoFile: File,
+    onDismiss: () -> Unit
+) {
+    var hasError by remember { mutableStateOf(false) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            shape = RoundedCornerShape(StashRadii.BentoCard),
+            color = StashColors.SurfaceSolid
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                if (hasError) {
+                    Text(
+                        text = "Video tidak dapat diputar di perangkat ini.",
+                        style = StashTextStyles.BodyText,
+                        color = StashColors.StatusOverdueText
+                    )
+                } else {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                val controller = MediaController(ctx)
+                                controller.setAnchorView(this)
+                                setMediaController(controller)
+                                setVideoURI(Uri.fromFile(videoFile))
+                                setOnPreparedListener { start() }
+                                setOnErrorListener { _, _, _ ->
+                                    hasError = true
+                                    true
+                                }
+                            }
+                        },
+                        onRelease = { it.stopPlayback() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(StashRadii.TaskCard))
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Tutup", color = StashColors.AccentPrimary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatMillis(ms: Int): String {
+    val totalSecs = (ms / 1000).coerceAtLeast(0)
+    return String.format(Locale.US, "%02d:%02d", totalSecs / 60, totalSecs % 60)
+}
+
+val CATEGORY_COLOR_SWATCHES = listOf(
+    0xFF2563EBL,
+    0xFFEF4444L,
+    0xFFF59E0BL,
+    0xFF059669L,
+    0xFF7C3AEDL,
+    0xFF0F172AL
+)
+
+@Composable
+fun CategoryEditorDialog(
+    dialogTitle: String,
+    initialName: String = "",
+    initialColorHex: Long = CATEGORY_COLOR_SWATCHES.first(),
+    onDismiss: () -> Unit,
+    onConfirm: (String, Long) -> Unit
+) {
+    var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
+    var selectedColor by rememberSaveable(initialColorHex) { mutableLongStateOf(initialColorHex) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StashColors.SurfaceSolid,
+        title = {
+            Text(
+                text = dialogTitle,
+                style = StashTextStyles.ScreenTitle,
+                color = StashColors.TextPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(StashRadii.TaskCard),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = StashColors.AccentPrimary,
+                        unfocusedBorderColor = StashColors.BorderSubtle
+                    ),
+                    label = { Text("Nama kategori", style = StashTextStyles.LabelMuted) },
+                    placeholder = { Text("Contoh: Freelance", style = StashTextStyles.BodyText) }
+                )
+
+                Text(
+                    text = "Warna badge",
+                    style = StashTextStyles.LabelMuted,
+                    color = StashColors.TextSecondaryOnAmbient
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CATEGORY_COLOR_SWATCHES.forEach { hex ->
+                        val active = selectedColor == hex
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color(hex), CircleShape)
+                                .border(
+                                    BorderStroke(
+                                        if (active) 3.dp else 1.dp,
+                                        if (active) StashColors.TextPrimary else StashColors.BorderSubtle
+                                    ),
+                                    CircleShape
+                                )
+                                .clickable(role = Role.RadioButton) { selectedColor = hex }
+                                .semantics { contentDescription = "Pilih warna ${hex.toString(16)}" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (active) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_check_rounded),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = StashColors.TextPrimary)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = { onConfirm(name.trim(), selectedColor) }
+            ) {
+                Text(
+                    text = "Simpan",
+                    color = if (name.isNotBlank()) StashColors.AccentPrimary else StashColors.TextSecondaryOnAmbient
+                )
+            }
+        }
+    )
+}

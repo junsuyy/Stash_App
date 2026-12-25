@@ -33,6 +33,8 @@ data class HomeUiState(
     val overdueTasks: List<NoteWithDetails> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val nowMs: Long = System.currentTimeMillis(),
+    val selectedDate: LocalDate? = null,
+    val selectedDayItems: List<NoteWithDetails> = emptyList(),
     val searchQuery: String = "",
     val searchResults: List<NoteWithDetails> = emptyList(),
     val isLoading: Boolean = true,
@@ -45,6 +47,7 @@ class HomeViewModel(
 ) : ViewModel() {
 
     private val nowMsFlow = MutableStateFlow(System.currentTimeMillis())
+    private val selectedDateFlow = MutableStateFlow<LocalDate?>(null)
     private val searchQueryFlow = MutableStateFlow("")
     private val actionErrorFlow = MutableStateFlow<String?>(null)
 
@@ -81,6 +84,10 @@ class HomeViewModel(
         }
     }
 
+    private val selectedDayItemsFlow = selectedDateFlow.flatMapLatest { date ->
+        if (date == null) flowOf(emptyList()) else repository.observeItemsForDay(date)
+    }
+
     private val searchResultsFlow = searchQueryFlow.flatMapLatest { query ->
         val trimmed = query.trim()
         if (trimmed.isEmpty()) flowOf(emptyList()) else repository.searchAll(trimmed)
@@ -88,11 +95,24 @@ class HomeViewModel(
 
     val uiState: StateFlow<HomeUiState> = combine(
         dashboardFlow,
+        selectedDateFlow,
+        selectedDayItemsFlow,
         searchQueryFlow,
         searchResultsFlow,
         actionErrorFlow
-    ) { dashboard, query, searchResults, actionError ->
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val dashboard = values[0] as HomeUiState
+        val selectedDate = values[1] as LocalDate?
+        @Suppress("UNCHECKED_CAST")
+        val selectedDayItems = values[2] as List<NoteWithDetails>
+        val query = values[3] as String
+        @Suppress("UNCHECKED_CAST")
+        val searchResults = values[4] as List<NoteWithDetails>
+        val actionError = values[5] as String?
         dashboard.copy(
+            selectedDate = selectedDate,
+            selectedDayItems = selectedDayItems,
             searchQuery = query,
             searchResults = searchResults,
             errorMessage = actionError ?: dashboard.errorMessage
@@ -112,6 +132,10 @@ class HomeViewModel(
 
     fun refreshTimeWindow() {
         nowMsFlow.value = System.currentTimeMillis()
+    }
+
+    fun selectHeatmapDate(date: LocalDate?) {
+        selectedDateFlow.value = date
     }
 
     fun updateSearchQuery(query: String) {

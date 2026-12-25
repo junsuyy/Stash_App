@@ -1,7 +1,6 @@
 package com.stash.app.ui.home
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -56,15 +55,19 @@ import androidx.compose.ui.unit.dp
 import com.stash.app.R
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.ui.components.BentoStatCard
+import com.stash.app.ui.components.CategoryBadgeChip
 import com.stash.app.ui.components.CobaltHeatmapStrip
+import com.stash.app.ui.components.DayDetailSheet
 import com.stash.app.ui.components.StashTab
+import com.stash.app.ui.components.TaskAgeBadge
+import com.stash.app.ui.components.decodeSampledBitmap
 import com.stash.app.ui.theme.StashColors
 import com.stash.app.ui.theme.StashRadii
 import com.stash.app.ui.theme.StashTextStyles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.TimeUnit
+import java.time.LocalDate
 
 @Composable
 fun HomeScreen(
@@ -73,6 +76,7 @@ fun HomeScreen(
     onSnoozeTask: (Long) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onNavigateTab: (StashTab) -> Unit,
+    onSelectHeatmapDate: (LocalDate?) -> Unit,
     onOpenQuickCapture: () -> Unit,
     onClearError: () -> Unit,
     modifier: Modifier = Modifier
@@ -166,6 +170,7 @@ fun HomeScreen(
             dailyCounts = uiState.dailyCounts,
             streakDays = uiState.streakDays,
             daysCount = 14,
+            onDayClick = onSelectHeatmapDate,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
@@ -205,6 +210,14 @@ fun HomeScreen(
                 onNavigateTab(StashTab.TASKS)
             },
             onDismiss = { showOverdueDialog = false }
+        )
+    }
+
+    uiState.selectedDate?.let { selectedDate ->
+        DayDetailSheet(
+            date = selectedDate,
+            items = uiState.selectedDayItems,
+            onDismiss = { onSelectHeatmapDate(null) }
         )
     }
 }
@@ -496,7 +509,6 @@ private fun PriorityTaskRow(
     onToggleCompleted: (Boolean) -> Unit
 ) {
     val note = item.note
-    val ageDays = TimeUnit.MILLISECONDS.toDays((nowMs - note.createdAt).coerceAtLeast(0L))
     val cardShape = RoundedCornerShape(StashRadii.TaskCard)
 
     Row(
@@ -571,50 +583,10 @@ private fun PriorityTaskRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 item.category?.let { category ->
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(StashRadii.Chip))
-                            .background(Color.White)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(Color(category.colorHex))
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = category.name,
-                            style = StashTextStyles.LabelMuted,
-                            color = StashColors.TextPrimary
-                        )
-                    }
+                    CategoryBadgeChip(category = category)
                 }
 
-                val ageText = when {
-                    ageDays >= 7 -> "${ageDays}d overdue"
-                    ageDays == 0L -> "Hari ini"
-                    else -> "${ageDays}d"
-                }
-                val (badgeBg, badgeFg) = when {
-                    ageDays >= 7 -> StashColors.StatusOverdueSoftBg to StashColors.StatusOverdueText
-                    ageDays >= 5 -> StashColors.StatusWarningSoftBg to StashColors.StatusWarningText
-                    else -> Color.White to StashColors.TextSecondaryOnAmbient
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(StashRadii.Chip))
-                        .background(badgeBg)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = ageText,
-                        style = StashTextStyles.MonoMeta,
-                        color = badgeFg
-                    )
-                }
+                TaskAgeBadge(createdAt = note.createdAt, nowMs = nowMs)
             }
         }
     }
@@ -780,21 +752,5 @@ private fun OverdueAlertDialog(
                 Text("Tutup", color = StashColors.TextPrimary)
             }
         }
-    )
-}
-
-private fun decodeSampledBitmap(file: File, reqSizePx: Int): Bitmap? {
-    if (!file.exists()) return null
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    var inSampleSize = 1
-    while (bounds.outWidth / (inSampleSize * 2) >= reqSizePx &&
-        bounds.outHeight / (inSampleSize * 2) >= reqSizePx
-    ) {
-        inSampleSize *= 2
-    }
-    return BitmapFactory.decodeFile(
-        file.absolutePath,
-        BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
     )
 }

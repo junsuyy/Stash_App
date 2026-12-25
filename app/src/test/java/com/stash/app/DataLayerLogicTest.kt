@@ -1,5 +1,6 @@
 package com.stash.app
 
+import com.stash.app.data.local.dao.CompletedTaskStamp
 import com.stash.app.data.repository.StashRepository
 import com.stash.app.ui.components.heatmapLevelForCount
 import org.junit.Assert.assertEquals
@@ -43,5 +44,28 @@ class DataLayerLogicTest {
         assertEquals(3, heatmapLevelForCount(6))
         assertEquals(4, heatmapLevelForCount(7))
         assertEquals(4, heatmapLevelForCount(12))
+    }
+
+    @Test
+    fun overdueCompletionDaysFlagsDaysWithSevenDayOldCompletions() {
+        val zone = ZoneOffset.UTC
+        val dayOne = LocalDate.of(2026, 12, 20)
+        val dayTwo = LocalDate.of(2026, 12, 21)
+        val dayOneComplete = dayOne.atTime(10, 0).toInstant(zone).toEpochMilli()
+        val dayTwoComplete = dayTwo.atTime(12, 0).toInstant(zone).toEpochMilli()
+
+        val records = listOf(
+            CompletedTaskStamp(
+                createdAt = dayOneComplete - StashRepository.OVERDUE_AGE_MS,
+                completedAt = dayOneComplete
+            ),
+            CompletedTaskStamp(
+                createdAt = dayTwoComplete - (2L * 24L * 60L * 60L * 1000L),
+                completedAt = dayTwoComplete
+            )
+        )
+
+        val flagged = StashRepository.overdueCompletionDays(records, zone)
+        assertEquals(setOf(dayOne), flagged)
     }
 }

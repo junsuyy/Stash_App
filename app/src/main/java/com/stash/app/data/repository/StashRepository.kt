@@ -8,6 +8,7 @@ import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.SubTaskEntity
 import com.stash.app.data.local.dao.BentoStats
 import com.stash.app.data.local.dao.CategoryDao
+import com.stash.app.data.local.dao.CompletedTaskStamp
 import com.stash.app.data.local.dao.NoteDao
 import com.stash.app.data.media.MediaStorageHelper
 import com.stash.app.data.prefs.ProfilePreferences
@@ -49,6 +50,9 @@ class StashRepository(
 
     fun observeCompletedTimestamps(sinceMs: Long): Flow<List<Long>> =
         noteDao.observeCompletedTaskTimestamps(sinceMs)
+
+    fun observeCompletedRecords(sinceMs: Long): Flow<List<CompletedTaskStamp>> =
+        noteDao.observeCompletedTaskRecords(sinceMs)
 
     fun observeItemsForDay(
         date: LocalDate,
@@ -178,6 +182,19 @@ class StashRepository(
             return timestamps.groupingBy { ts ->
                 Instant.ofEpochMilli(ts).atZone(zoneId).toLocalDate()
             }.eachCount()
+        }
+
+        fun overdueCompletionDays(
+            records: List<CompletedTaskStamp>,
+            zoneId: ZoneId = ZoneId.systemDefault()
+        ): Set<LocalDate> {
+            return records.mapNotNull { record ->
+                if (record.completedAt - record.createdAt >= OVERDUE_AGE_MS) {
+                    Instant.ofEpochMilli(record.completedAt).atZone(zoneId).toLocalDate()
+                } else {
+                    null
+                }
+            }.toSet()
         }
 
         // Counts consecutive days with >= 1 completed task ending today, or yesterday if today has 0 yet.
