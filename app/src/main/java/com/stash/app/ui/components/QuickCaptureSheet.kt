@@ -1,0 +1,716 @@
+package com.stash.app.ui.components
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.stash.app.R
+import com.stash.app.data.local.CategoryEntity
+import com.stash.app.data.local.ItemType
+import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashRadii
+import com.stash.app.ui.theme.StashTextStyles
+import kotlinx.coroutines.delay
+import java.io.File
+import java.util.Locale
+
+private enum class CaptureMode(val label: String) {
+    NOTE("Catatan"),
+    TASK("Task")
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun QuickCaptureSheet(
+    categories: List<CategoryEntity>,
+    createAudioFile: () -> File,
+    onDismiss: () -> Unit,
+    onSave: (
+        type: ItemType,
+        title: String,
+        content: String,
+        mediaUri: Uri?,
+        internalAudioPath: String?,
+        categoryId: Long?,
+        subTaskTitles: List<String>,
+        onResult: (Boolean) -> Unit
+    ) -> Unit
+) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var mode by remember { mutableStateOf(CaptureMode.NOTE) }
+    var title by remember { mutableStateOf("") }
+    var content by remember { mutableStateOf("") }
+    var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
+    var subTaskDraft by remember { mutableStateOf("") }
+    val subTasks = remember { mutableStateListOf<String>() }
+
+    var pickedMediaUri by remember { mutableStateOf<Uri?>(null) }
+    var pickedMediaType by remember { mutableStateOf<ItemType?>(null) }
+
+    var isRecording by remember { mutableStateOf(false) }
+    var recordingSeconds by remember { mutableIntStateOf(0) }
+    var recordedAudioFile by remember { mutableStateOf<File?>(null) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var captureError by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    var savedSuccessfully by remember { mutableStateOf(false) }
+
+    fun appendSubTask() {
+        val trimmed = subTaskDraft.trim()
+        if (trimmed.isNotEmpty()) {
+            subTasks.add(trimmed)
+            subTaskDraft = ""
+        }
+    }
+
+    fun stopAndReleaseRecorder(keepFile: Boolean) {
+        val active = recorder
+        val stoppedOk = if (active != null) {
+            val stopped = runCatching { active.stop() }.isSuccess
+            runCatching { active.release() }
+            stopped
+        } else {
+            true
+        }
+        recorder = null
+        isRecording = false
+
+        val validFile = keepFile && stoppedOk && (recordedAudioFile?.length() ?: 0L) > 0L
+        if (!validFile) {
+            recordedAudioFile?.delete()
+            recordedAudioFile = null
+            recordingSeconds = 0
+            if (keepFile && !stoppedOk) {
+                captureError = "Rekaman terlalu singkat. Tahan lebih dari 1 detik."
+            }
+        }
+    }
+
+    fun startRecording() {
+        captureError = null
+        recordedAudioFile?.delete()
+        val targetFile = createAudioFile()
+        val newRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(context)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+        runCatching {
+            newRecorder.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setOutputFile(targetFile.absolutePath)
+                prepare()
+                start()
+            }
+            recorder = newRecorder
+            recordedAudioFile = targetFile
+            recordingSeconds = 0
+            isRecording = true
+        }.onFailure {
+            runCatching { newRecorder.release() }
+            targetFile.delete()
+            recordedAudioFile = null
+            isRecording = false
+            captureError = "Gagal mulai merekam audio di perangkat ini."
+        }
+    }
+
+    LaunchedEffect(isRecording) {
+        while (isRecording) {
+            delay(1_000L)
+            recordingSeconds++
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            stopAndReleaseRecorder(keepFile = savedSuccessfully)
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedMediaUri = uri
+            pickedMediaType = ItemType.IMAGE
+            captureError = null
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedMediaUri = uri
+            pickedMediaType = ItemType.VIDEO
+            captureError = null
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startRecording()
+        } else {
+            captureError = "Izin mikrofon ditolak. Aktifkan izin mikrofon untuk merekam suara."
+        }
+    }
+
+    val canSave = when (mode) {
+        CaptureMode.TASK -> title.isNotBlank()
+        CaptureMode.NOTE -> title.isNotBlank() ||
+            content.isNotBlank() ||
+            pickedMediaUri != null ||
+            recordedAudioFile != null
+    } && !isRecording && !isSaving
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = StashColors.AccentPrimary,
+        unfocusedBorderColor = StashColors.BorderSubtle,
+        focusedContainerColor = StashColors.SurfaceMuted,
+        unfocusedContainerColor = StashColors.SurfaceMuted,
+        focusedTextColor = StashColors.TextPrimary,
+        unfocusedTextColor = StashColors.TextPrimary,
+        cursorColor = StashColors.AccentPrimary
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = {
+            stopAndReleaseRecorder(keepFile = false)
+            onDismiss()
+        },
+        sheetState = sheetState,
+        containerColor = StashColors.SurfaceSolid,
+        shape = RoundedCornerShape(topStart = StashRadii.SheetTop, topEnd = StashRadii.SheetTop)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Quick Capture",
+                    style = StashTextStyles.ScreenTitle,
+                    color = StashColors.TextPrimary
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CaptureMode.entries.forEach { option ->
+                        val active = mode == option
+                        val chipShape = RoundedCornerShape(StashRadii.Chip)
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 40.dp)
+                                .clip(chipShape)
+                                .background(
+                                    if (active) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
+                                    chipShape
+                                )
+                                .border(
+                                    BorderStroke(
+                                        1.dp,
+                                        if (active) StashColors.AccentPrimary else StashColors.BorderSubtle
+                                    ),
+                                    chipShape
+                                )
+                                .clickable(role = Role.Tab) { mode = option }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = option.label,
+                                style = StashTextStyles.LabelMuted,
+                                color = if (active) StashColors.AccentPrimary else StashColors.TextSecondaryOnAmbient
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(StashRadii.TaskCard),
+                colors = fieldColors,
+                label = {
+                    Text(
+                        text = if (mode == CaptureMode.TASK) "Judul task" else "Judul (opsional)",
+                        style = StashTextStyles.LabelMuted
+                    )
+                },
+                placeholder = {
+                    Text(
+                        text = if (mode == CaptureMode.TASK) "Apa yang perlu dikerjakan?" else "Beri judul singkat",
+                        style = StashTextStyles.BodyText,
+                        color = StashColors.TextSecondaryOnAmbient
+                    )
+                }
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = content,
+                onValueChange = { content = it },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = if (mode == CaptureMode.NOTE) 3 else 2,
+                maxLines = 6,
+                shape = RoundedCornerShape(StashRadii.TaskCard),
+                colors = fieldColors,
+                label = {
+                    Text(
+                        text = if (mode == CaptureMode.TASK) "Catatan tambahan (opsional)" else "Isi catatan",
+                        style = StashTextStyles.LabelMuted
+                    )
+                },
+                placeholder = {
+                    Text(
+                        text = "Tulis ide, link, atau detail singkat...",
+                        style = StashTextStyles.BodyText,
+                        color = StashColors.TextSecondaryOnAmbient
+                    )
+                }
+            )
+
+            if (mode == CaptureMode.TASK && categories.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Kategori",
+                    style = StashTextStyles.LabelMuted,
+                    color = StashColors.TextSecondaryOnAmbient
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    categories.forEach { category ->
+                        val selected = selectedCategoryId == category.id
+                        val chipShape = RoundedCornerShape(StashRadii.Chip)
+                        Row(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 40.dp)
+                                .clip(chipShape)
+                                .background(
+                                    if (selected) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
+                                    chipShape
+                                )
+                                .border(
+                                    BorderStroke(
+                                        1.dp,
+                                        if (selected) StashColors.AccentPrimary else StashColors.BorderSubtle
+                                    ),
+                                    chipShape
+                                )
+                                .clickable(role = Role.Checkbox) {
+                                    selectedCategoryId = if (selected) null else category.id
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(category.colorHex))
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = category.name,
+                                style = StashTextStyles.LabelMuted,
+                                color = if (selected) StashColors.AccentPrimary else StashColors.TextPrimary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Sub-tasks",
+                    style = StashTextStyles.LabelMuted,
+                    color = StashColors.TextSecondaryOnAmbient
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = subTaskDraft,
+                        onValueChange = { subTaskDraft = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        shape = RoundedCornerShape(StashRadii.TaskCard),
+                        colors = fieldColors,
+                        placeholder = {
+                            Text(
+                                text = "Tambah langkah kecil",
+                                style = StashTextStyles.BodyText,
+                                color = StashColors.TextSecondaryOnAmbient
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { appendSubTask() })
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        onClick = ::appendSubTask,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(StashRadii.Chip))
+                            .background(StashColors.AccentSoftBg)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_plus_rounded),
+                            contentDescription = "Tambah sub-task",
+                            tint = StashColors.AccentPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                subTasks.forEachIndexed { index, item ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(StashRadii.Chip))
+                            .background(StashColors.SurfaceMuted)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = item,
+                            style = StashTextStyles.BodyText,
+                            color = StashColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { subTasks.removeAt(index) },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_close_rounded),
+                                contentDescription = "Hapus sub-task",
+                                tint = StashColors.TextSecondaryOnAmbient,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MediaActionButton(
+                    iconRes = R.drawable.ic_image_rounded,
+                    label = "Foto",
+                    active = pickedMediaType == ItemType.IMAGE,
+                    onClick = {
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                MediaActionButton(
+                    iconRes = R.drawable.ic_video_rounded,
+                    label = "Video",
+                    active = pickedMediaType == ItemType.VIDEO,
+                    onClick = {
+                        videoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                MediaActionButton(
+                    iconRes = R.drawable.ic_mic_rounded,
+                    label = if (isRecording) formatDuration(recordingSeconds) else "Voice",
+                    active = isRecording || recordedAudioFile != null,
+                    isAlert = isRecording,
+                    onClick = {
+                        if (isRecording) {
+                            stopAndReleaseRecorder(keepFile = true)
+                        } else {
+                            val hasMic = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasMic) {
+                                startRecording()
+                            } else {
+                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (pickedMediaUri != null || recordedAudioFile != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (pickedMediaUri != null) {
+                        AttachmentChip(
+                            label = if (pickedMediaType == ItemType.VIDEO) "Video terlampir" else "Foto terlampir",
+                            onRemove = {
+                                pickedMediaUri = null
+                                pickedMediaType = null
+                            }
+                        )
+                    }
+                    if (recordedAudioFile != null && !isRecording) {
+                        AttachmentChip(
+                            label = "Voice note (${formatDuration(recordingSeconds)})",
+                            onRemove = {
+                                recordedAudioFile?.delete()
+                                recordedAudioFile = null
+                                recordingSeconds = 0
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (captureError != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = captureError.orEmpty(),
+                    style = StashTextStyles.LabelMuted,
+                    color = StashColors.StatusOverdueText
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Button(
+                onClick = {
+                    val resolvedType = when {
+                        mode == CaptureMode.TASK -> ItemType.TASK
+                        pickedMediaType != null -> pickedMediaType!!
+                        recordedAudioFile != null -> ItemType.AUDIO
+                        else -> ItemType.TEXT
+                    }
+                    isSaving = true
+                    captureError = null
+                    onSave(
+                        resolvedType,
+                        title,
+                        content,
+                        pickedMediaUri,
+                        recordedAudioFile?.absolutePath,
+                        if (mode == CaptureMode.TASK) selectedCategoryId else null,
+                        if (mode == CaptureMode.TASK) subTasks.toList() else emptyList()
+                    ) { success ->
+                        isSaving = false
+                        if (success) {
+                            savedSuccessfully = true
+                        } else {
+                            captureError = "Gagal menyimpan data ke penyimpanan lokal."
+                        }
+                    }
+                },
+                enabled = canSave,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(StashRadii.TaskCard),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StashColors.AccentPrimary,
+                    contentColor = Color.White,
+                    disabledContainerColor = StashColors.BorderSubtle,
+                    disabledContentColor = StashColors.TextSecondaryOnAmbient
+                )
+            ) {
+                Text(
+                    text = when {
+                        isSaving -> "Menyimpan..."
+                        mode == CaptureMode.TASK -> "Simpan Task"
+                        else -> "Simpan Catatan"
+                    },
+                    style = StashTextStyles.TaskTitle
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaActionButton(
+    iconRes: Int,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isAlert: Boolean = false
+) {
+    val shape = RoundedCornerShape(StashRadii.Chip)
+    val bg = when {
+        isAlert -> StashColors.StatusOverdueSoftBg
+        active -> StashColors.AccentSoftBg
+        else -> StashColors.SurfaceMuted
+    }
+    val fg = when {
+        isAlert -> StashColors.StatusOverdueText
+        active -> StashColors.AccentPrimary
+        else -> StashColors.TextPrimary
+    }
+
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(shape)
+            .background(bg, shape)
+            .border(BorderStroke(1.dp, if (active) fg else StashColors.BorderSubtle), shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = if (isAlert) StashTextStyles.MonoMeta else StashTextStyles.LabelMuted,
+            color = fg,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun AttachmentChip(
+    label: String,
+    onRemove: () -> Unit
+) {
+    val shape = RoundedCornerShape(StashRadii.Chip)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(StashColors.AccentSoftBg, shape)
+            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = StashTextStyles.MonoMeta,
+            color = StashColors.AccentPrimary
+        )
+        IconButton(
+            onClick = onRemove,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_close_rounded),
+                contentDescription = "Hapus lampiran",
+                tint = StashColors.AccentPrimary,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+    }
+}
+
+private fun formatDuration(totalSeconds: Int): String {
+    val mins = totalSeconds / 60
+    val secs = totalSeconds % 60
+    return String.format(Locale.US, "%02d:%02d", mins, secs)
+}

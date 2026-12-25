@@ -28,9 +28,9 @@ Kerjakan satu fase per sesi AI di VS Code. Jangan lompat ke fase berikutnya sebe
 - **Verify:** `./gradlew compileDebugKotlin`
 
 ## Fase 3 — Home Dashboard Screen
-- [ ] Buat `HomeViewModel.kt` (menggabungkan 4 metrik Bento, 14-day Cobalt heatmap, dan task prioritas/overdue).
-- [ ] Buat `HomeScreen.kt` (header avatar + sapaan, 2x2 Bento Grid, Activity strip, bottom Priority Tasks sheet).
-- [ ] Hubungkan `QuickCaptureSheet.kt` dari tombol `+` FAB untuk input cepat teks/task/audio/foto/video.
+- [x] Buat `HomeViewModel.kt` (menggabungkan 4 metrik Bento, 14-day Cobalt heatmap, dan task prioritas/overdue).
+- [x] Buat `HomeScreen.kt` (header avatar + sapaan, 2x2 Bento Grid, Activity strip, bottom Priority Tasks sheet).
+- [x] Hubungkan `QuickCaptureSheet.kt` dari tombol `+` FAB untuk input cepat teks/task/audio/foto/video.
 - **Verify:** `./gradlew assembleDebug` + cek visual di emulator.
 
 ## Fase 4 — Tasks, Notes Vault & Profile Screens
