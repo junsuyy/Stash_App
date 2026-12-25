@@ -21,10 +21,10 @@ Kerjakan satu fase per sesi AI di VS Code. Jangan lompat ke fase berikutnya sebe
 - **Verify:** `./gradlew compileDebugKotlin`
 
 ## Fase 2 — Design System & Reusable UI Components
-- [ ] Buat `Color.kt`, `Type.kt`, dan `Theme.kt` sesuai `DESIGN.md`.
-- [ ] Buat `AmbientMeshBackground.kt` dan `GlassCard.kt`.
-- [ ] Buat `FloatingBottomBar.kt` (pill nav + detached solid `#0F172A` `+` FAB).
-- [ ] Buat `BentoStatCard.kt` dan `CobaltHeatmapStrip.kt`.
+- [x] Buat `Color.kt`, `Type.kt`, dan `Theme.kt` sesuai `DESIGN.md`.
+- [x] Buat `AmbientMeshBackground.kt` dan `GlassCard.kt`.
+- [x] Buat `FloatingBottomBar.kt` (pill nav + detached solid `#0F172A` `+` FAB).
+- [x] Buat `BentoStatCard.kt` dan `CobaltHeatmapStrip.kt`.
 - **Verify:** `./gradlew compileDebugKotlin`
 
 ## Fase 3 — Home Dashboard Screen

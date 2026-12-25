@@ -1,6 +1,7 @@
 package com.stash.app
 
 import com.stash.app.data.repository.StashRepository
+import com.stash.app.ui.components.heatmapLevelForCount
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
@@ -29,5 +30,18 @@ class DataLayerLogicTest {
         val today = LocalDate.of(2026, 12, 25)
         val buckets = mapOf(today.minusDays(2) to 3)
         assertEquals(0, StashRepository.calculateStreakDays(buckets, today))
+    }
+
+    @Test
+    fun heatmapLevelsMatchDesignSpecThresholds() {
+        assertEquals(0, heatmapLevelForCount(0))
+        assertEquals(1, heatmapLevelForCount(1))
+        assertEquals(1, heatmapLevelForCount(2))
+        assertEquals(2, heatmapLevelForCount(3))
+        assertEquals(2, heatmapLevelForCount(4))
+        assertEquals(3, heatmapLevelForCount(5))
+        assertEquals(3, heatmapLevelForCount(6))
+        assertEquals(4, heatmapLevelForCount(7))
+        assertEquals(4, heatmapLevelForCount(12))
     }
 }
