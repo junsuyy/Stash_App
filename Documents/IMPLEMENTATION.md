@@ -13,11 +13,11 @@ Kerjakan satu fase per sesi AI di VS Code. Jangan lompat ke fase berikutnya sebe
 - **Verify:** `./gradlew assembleDebug`
 
 ## Fase 1 — Data Layer (Room + Media + Preferences)
-- [ ] Buat `ItemType.kt`, `CategoryEntity.kt`, `NoteEntity.kt`, `SubTaskEntity.kt`.
-- [ ] Buat `NoteDao.kt` (feed, tasks, bento stats, heatmap aggregation, overdue 7d query, search) dan `CategoryDao.kt`.
-- [ ] Buat `AppDatabase.kt` (termasuk callback pre-seed kategori template: `Urgent`, `Work`, `Kuliah`, `Personal`).
-- [ ] Buat `MediaStorageHelper.kt`, `ProfilePreferences.kt`, dan `StashRepository.kt`.
-- [ ] Buat `StashApp.kt` dengan manual `AppContainer`.
+- [x] Buat `ItemType.kt`, `CategoryEntity.kt`, `NoteEntity.kt`, `SubTaskEntity.kt`.
+- [x] Buat `NoteDao.kt` (feed, tasks, bento stats, heatmap aggregation, overdue 7d query, search) dan `CategoryDao.kt`.
+- [x] Buat `AppDatabase.kt` (termasuk callback pre-seed kategori template: `Urgent`, `Work`, `Kuliah`, `Personal`).
+- [x] Buat `MediaStorageHelper.kt`, `ProfilePreferences.kt`, dan `StashRepository.kt`.
+- [x] Buat `StashApp.kt` dengan manual `AppContainer`.
 - **Verify:** `./gradlew compileDebugKotlin`
 
 ## Fase 2 — Design System & Reusable UI Components

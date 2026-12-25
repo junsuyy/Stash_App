@@ -1,0 +1,201 @@
+package com.stash.app.data.repository
+
+import android.net.Uri
+import com.stash.app.data.local.CategoryEntity
+import com.stash.app.data.local.ItemType
+import com.stash.app.data.local.NoteEntity
+import com.stash.app.data.local.NoteWithDetails
+import com.stash.app.data.local.SubTaskEntity
+import com.stash.app.data.local.dao.BentoStats
+import com.stash.app.data.local.dao.CategoryDao
+import com.stash.app.data.local.dao.NoteDao
+import com.stash.app.data.media.MediaStorageHelper
+import com.stash.app.data.prefs.ProfilePreferences
+import com.stash.app.data.prefs.UserProfile
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+class StashRepository(
+    private val noteDao: NoteDao,
+    private val categoryDao: CategoryDao,
+    private val mediaHelper: MediaStorageHelper,
+    private val profilePrefs: ProfilePreferences
+) {
+    val profileFlow: Flow<UserProfile> = profilePrefs.profileFlow
+
+    fun observeCategories(): Flow<List<CategoryEntity>> = categoryDao.observeAll()
+
+    fun observeNotesFeed(): Flow<List<NoteWithDetails>> = noteDao.observeNotesFeed()
+
+    fun observeMediaNotes(): Flow<List<NoteWithDetails>> = noteDao.observeMediaNotes()
+
+    fun observeAudioNotes(): Flow<List<NoteWithDetails>> = noteDao.observeAudioNotes()
+
+    fun searchNotes(query: String): Flow<List<NoteWithDetails>> = noteDao.searchNotes(query)
+
+    fun searchAll(query: String): Flow<List<NoteWithDetails>> = noteDao.searchAll(query)
+
+    fun observeTasks(): Flow<List<NoteWithDetails>> = noteDao.observeTasks()
+
+    fun observePriorityTasks(limit: Int = 3): Flow<List<NoteWithDetails>> =
+        noteDao.observePriorityTasks(limit)
+
+    fun observeBentoStats(nowMs: Long = System.currentTimeMillis()): Flow<BentoStats> =
+        noteDao.observeBentoStats(nowMs - OVERDUE_AGE_MS)
+
+    fun observeCompletedTimestamps(sinceMs: Long): Flow<List<Long>> =
+        noteDao.observeCompletedTaskTimestamps(sinceMs)
+
+    fun observeItemsForDay(
+        date: LocalDate,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Flow<List<NoteWithDetails>> {
+        val startMs = date.atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val endMs = date.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        return noteDao.observeItemsInRange(startMs, endMs)
+    }
+
+    suspend fun getPendingTasksForWidget(limit: Int = 4): List<NoteWithDetails> =
+        noteDao.getPendingTasksOnce(limit)
+
+    suspend fun getCompletedTimestampsSince(sinceMs: Long): List<Long> =
+        noteDao.getCompletedTaskTimestampsOnce(sinceMs)
+
+    suspend fun getUnnotifiedOverdueTasks(nowMs: Long = System.currentTimeMillis()): List<NoteEntity> =
+        noteDao.getUnnotifiedOverdueTasks(nowMs - OVERDUE_AGE_MS, nowMs)
+
+    suspend fun saveNote(
+        type: ItemType,
+        title: String = "",
+        content: String = "",
+        mediaUri: Uri? = null,
+        internalAudioPath: String? = null,
+        categoryId: Long? = null,
+        subTaskTitles: List<String> = emptyList()
+    ): Long {
+        val copiedMediaPath = mediaUri?.let { mediaHelper.copyUriToInternalStorage(it) }
+        val noteId = noteDao.insertNote(
+            NoteEntity(
+                type = type,
+                title = title.trim(),
+                content = content.trim(),
+                mediaPath = copiedMediaPath,
+                audioPath = internalAudioPath,
+                categoryId = categoryId
+            )
+        )
+        val cleanSubTasks = subTaskTitles
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapIndexed { index, subTitle ->
+                SubTaskEntity(noteId = noteId, title = subTitle, sortOrder = index)
+            }
+        if (cleanSubTasks.isNotEmpty()) {
+            noteDao.insertSubTasks(cleanSubTasks)
+        }
+        return noteId
+    }
+
+    suspend fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
+        val completedAt = if (completed) System.currentTimeMillis() else null
+        noteDao.setTaskCompleted(taskId, completed, completedAt)
+    }
+
+    suspend fun snoozeTaskThreeDays(taskId: Long, nowMs: Long = System.currentTimeMillis()) {
+        noteDao.snoozeTask(taskId, nowMs + SNOOZE_DURATION_MS)
+    }
+
+    suspend fun markOverdueNotified(taskId: Long) {
+        noteDao.markOverdueNotified(taskId)
+    }
+
+    suspend fun deleteNote(noteId: Long) {
+        val existing = noteDao.getNoteById(noteId)
+        noteDao.deleteNoteById(noteId)
+        mediaHelper.deleteFileIfInternal(existing?.mediaPath)
+        mediaHelper.deleteFileIfInternal(existing?.audioPath)
+    }
+
+    suspend fun addSubTask(noteId: Long, title: String, sortOrder: Int = 0): Long {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return -1L
+        return noteDao.insertSubTask(SubTaskEntity(noteId = noteId, title = trimmed, sortOrder = sortOrder))
+    }
+
+    suspend fun toggleSubTaskCompleted(subTaskId: Long, completed: Boolean) {
+        noteDao.setSubTaskCompleted(subTaskId, completed)
+    }
+
+    suspend fun deleteSubTask(subTaskId: Long) {
+        noteDao.deleteSubTaskById(subTaskId)
+    }
+
+    suspend fun addCategory(name: String, colorHex: Long): Long {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return -1L
+        return categoryDao.insert(CategoryEntity(name = trimmed, colorHex = colorHex, isDefault = false))
+    }
+
+    suspend fun updateCategory(category: CategoryEntity) {
+        categoryDao.update(category)
+    }
+
+    suspend fun deleteCategory(category: CategoryEntity) {
+        categoryDao.delete(category)
+    }
+
+    fun createAudioOutputFile(): File = mediaHelper.createAudioFile()
+
+    suspend fun updateProfileName(name: String) = profilePrefs.updateName(name)
+
+    suspend fun updateProfileAvatarFromUri(uri: Uri): String? {
+        val previousPath = profilePrefs.profileFlow.firstOrNull()?.avatarPath
+        val path = mediaHelper.copyUriToInternalStorage(uri, prefix = "avatar", fallbackExt = "jpg")
+        if (path != null) {
+            profilePrefs.updateAvatarPath(path)
+            if (previousPath != path) {
+                mediaHelper.deleteFileIfInternal(previousPath)
+            }
+        }
+        return path
+    }
+
+    suspend fun updateNotificationSettings(enabled: Boolean, hour: Int) =
+        profilePrefs.updateNotificationSettings(enabled, hour)
+
+    companion object {
+        const val OVERDUE_AGE_MS: Long = 7L * 24L * 60L * 60L * 1000L
+        const val SNOOZE_DURATION_MS: Long = 3L * 24L * 60L * 60L * 1000L
+
+        fun bucketCompletionsByDay(
+            timestamps: List<Long>,
+            zoneId: ZoneId = ZoneId.systemDefault()
+        ): Map<LocalDate, Int> {
+            return timestamps.groupingBy { ts ->
+                Instant.ofEpochMilli(ts).atZone(zoneId).toLocalDate()
+            }.eachCount()
+        }
+
+        // Counts consecutive days with >= 1 completed task ending today, or yesterday if today has 0 yet.
+        fun calculateStreakDays(
+            dailyCounts: Map<LocalDate, Int>,
+            today: LocalDate = LocalDate.now()
+        ): Int {
+            var cursor = when {
+                (dailyCounts[today] ?: 0) > 0 -> today
+                (dailyCounts[today.minusDays(1)] ?: 0) > 0 -> today.minusDays(1)
+                else -> return 0
+            }
+            var streak = 0
+            while ((dailyCounts[cursor] ?: 0) > 0) {
+                streak++
+                cursor = cursor.minusDays(1)
+            }
+            return streak
+        }
+    }
+}

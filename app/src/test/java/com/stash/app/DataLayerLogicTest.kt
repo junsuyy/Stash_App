@@ -1,0 +1,33 @@
+package com.stash.app
+
+import com.stash.app.data.repository.StashRepository
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+class DataLayerLogicTest {
+    @Test
+    fun bucketAndStreakCountConsecutiveDaysUntilTodayOrYesterday() {
+        val zone = ZoneOffset.UTC
+        val today = LocalDate.of(2026, 12, 25)
+        val ts = listOf(
+            today.minusDays(2).atTime(9, 0).toInstant(zone).toEpochMilli(),
+            today.minusDays(1).atTime(10, 0).toInstant(zone).toEpochMilli(),
+            today.minusDays(1).atTime(15, 0).toInstant(zone).toEpochMilli(),
+            today.minusDays(4).atTime(8, 0).toInstant(zone).toEpochMilli()
+        )
+
+        val buckets = StashRepository.bucketCompletionsByDay(ts, zone)
+        assertEquals(2, buckets[today.minusDays(1)])
+        assertEquals(1, buckets[today.minusDays(2)])
+        assertEquals(2, StashRepository.calculateStreakDays(buckets, today))
+    }
+
+    @Test
+    fun streakIsZeroWhenNeitherTodayNorYesterdayHasCompletions() {
+        val today = LocalDate.of(2026, 12, 25)
+        val buckets = mapOf(today.minusDays(2) to 3)
+        assertEquals(0, StashRepository.calculateStreakDays(buckets, today))
+    }
+}
