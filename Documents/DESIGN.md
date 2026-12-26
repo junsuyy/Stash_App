@@ -41,6 +41,16 @@
 * `Level 3` (5–6 task): `#2563EB`
 * `Level 4` (7+ task): `#1D4ED8`
 
+### Dark Mode Option (Settings Toggle — Deep Slate × Electric Cobalt)
+
+* **Default Theme:** Light (`#F4F6F9`). Pengguna dapat memilih **System / Light / Dark** di Settings (`ProfileScreen`).
+* `Canvas`: `#0B1120` | Top Ambient Glow: `#13233F`, `#112833`, `#18244A`
+* `SurfaceSolid`: `#111827` | `SurfaceMuted`: `#1E293B` | `SurfaceGlass`: `rgba(17,24,39,0.72)` | `BorderSubtle`: `#1F2937`
+* `TextPrimary`: `#F8FAFC` | `TextSecondary`: `#94A3B8`
+* `AccentPrimary`: `#60A5FA` (teks/ikon di Dark) / `#2563EB` (tombol solid) | `AccentSoftBg`: `#1E3A8A`
+* `StatusOverdueText`: `#F87171` | `StatusWarningText`: `#FBBF24`
+* `Heatmap Level 0` (0 task): `#1E293B` (Level 1–4 tetap skala Electric Cobalt).
+
 ---
 
 ## 2. Typography

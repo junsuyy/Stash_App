@@ -10,7 +10,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,7 +44,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -661,11 +661,7 @@ private fun YearlyHeatmapCard(
     val startMonday = remember(today) {
         today.minusWeeks(52).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
-    val scrollState = rememberScrollState()
-
-    LaunchedEffect(Unit) {
-        scrollState.scrollTo(scrollState.maxValue)
-    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = 52)
 
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -714,13 +710,12 @@ private fun YearlyHeatmapCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(scrollState),
+            LazyRow(
+                state = listState,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                for (week in 0..52) {
+                items(count = 53, key = { it }) { week ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (dayOfWeek in 0..6) {
                             val date = startMonday.plusWeeks(week.toLong()).plusDays(dayOfWeek.toLong())

@@ -25,8 +25,8 @@ Before writing any code, **strictly obey** these rules:
 - Keep Composables clean and modular. Reusable glass surfaces and cards belong in `ui/components/`.
 
 ## 4. Strict Visual Compliance (`DESIGN.md`)
-- Background: Soft Porcelain `#F4F6F9` with subtle top ambient mesh gradient (`#D4E5F7`, `#DCEEF0`, `#E3EAFF`).
-- Accent: **Electric Cobalt (`#2563EB`)**. Do NOT revert to dark mode or green GitHub heatmap colors.
+- Default theme: **Porcelain Light** (`#F4F6F9`) with subtle top ambient mesh gradient (`#D4E5F7`, `#DCEEF0`, `#E3EAFF`), plus optional **Dark Slate** mode (`#0B1120`) configurable in Settings.
+- Accent: **Electric Cobalt (`#2563EB`)** (and `#60A5FA` highlight in Dark mode). Do NOT revert to green GitHub heatmap colors.
 - Fonts: `Mona Sans` for UI/body, `Geist Mono` for Bento numbers, streak badges, timestamps, and day counters.
 - Corner Radii: `20.dp` (Bento cards), `28.dp` (bottom sheet top), `16.dp` (task cards), `6.dp` (squircle checkboxes & heatmap cells).
 

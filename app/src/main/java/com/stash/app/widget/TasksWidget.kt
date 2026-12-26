@@ -5,8 +5,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
@@ -33,11 +36,14 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.stash.app.MainActivity
+import com.stash.app.R
 import com.stash.app.StashApp
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.repository.StashRepository
 import com.stash.app.ui.components.heatmapColorForCount
 import com.stash.app.ui.theme.StashColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
@@ -70,7 +76,9 @@ class TasksWidget : GlanceAppWidget() {
 
     companion object {
         suspend fun refreshAll(context: Context) {
-            runCatching { TasksWidget().updateAll(context.applicationContext) }
+            withContext(Dispatchers.IO) {
+                runCatching { TasksWidget().updateAll(context.applicationContext) }
+            }
         }
     }
 }
@@ -103,18 +111,20 @@ private fun TasksWidgetContent(
             ) {
                 Text(
                     text = "Stash",
+                    maxLines = 1,
                     style = TextStyle(
                         color = ColorProvider(StashColors.TextPrimary),
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
                 )
-                Spacer(modifier = GlanceModifier.width(6.dp))
+                Spacer(modifier = GlanceModifier.width(5.dp))
                 Text(
                     text = "Tasks",
+                    maxLines = 1,
                     style = TextStyle(
                         color = ColorProvider(StashColors.AccentPrimary),
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
                 )
@@ -126,13 +136,29 @@ private fun TasksWidgetContent(
                     val count = dailyCounts[date] ?: 0
                     Box(
                         modifier = GlanceModifier
-                            .size(11.dp)
+                            .size(9.dp)
                             .cornerRadius(3.dp)
                             .background(ColorProvider(heatmapColorForCount(count)))
                     ) {}
                     if (offset > 0) {
-                        Spacer(modifier = GlanceModifier.width(3.dp))
+                        Spacer(modifier = GlanceModifier.width(2.dp))
                     }
+                }
+                Spacer(modifier = GlanceModifier.width(6.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .size(28.dp)
+                        .cornerRadius(8.dp)
+                        .background(ColorProvider(StashColors.AccentSoftBg))
+                        .clickable(actionRunCallback<RefreshWidgetAction>()),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_refresh_rounded),
+                        contentDescription = "Refresh widget",
+                        colorFilter = ColorFilter.tint(ColorProvider(StashColors.AccentPrimary)),
+                        modifier = GlanceModifier.size(15.dp)
+                    )
                 }
             }
         }

@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,24 +59,6 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             StashTheme {
-                val homeViewModel: HomeViewModel = viewModel(
-                    factory = HomeViewModel.factory(repository)
-                )
-                val tasksViewModel: TasksViewModel = viewModel(
-                    factory = TasksViewModel.factory(repository)
-                )
-                val notesViewModel: NotesViewModel = viewModel(
-                    factory = NotesViewModel.factory(repository)
-                )
-                val profileViewModel: ProfileViewModel = viewModel(
-                    factory = ProfileViewModel.factory(repository)
-                )
-
-                val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
-                val tasksState by tasksViewModel.uiState.collectAsStateWithLifecycle()
-                val notesState by notesViewModel.uiState.collectAsStateWithLifecycle()
-                val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
-
                 var requestedNotificationPermission by rememberSaveable { mutableStateOf(false) }
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
@@ -91,19 +74,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val lifecycleOwner = LocalLifecycleOwner.current
-                DisposableEffect(lifecycleOwner) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_RESUME) {
-                            homeViewModel.refreshTimeWindow()
-                            tasksViewModel.refreshTimeWindow()
-                            profileViewModel.refreshTimeWindow()
-                        }
-                    }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                }
-
                 var selectedTab by rememberSaveable { mutableStateOf(StashTab.HOME) }
                 var showQuickCapture by rememberSaveable { mutableStateOf(false) }
                 val openNotesOnShare by container.openNotesOnShareSignal.collectAsStateWithLifecycle()
@@ -115,53 +85,81 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Only initialize and collect the ViewModel for the active tab to keep startup fast.
                 AmbientMeshBackground {
                     when (selectedTab) {
-                        StashTab.HOME -> HomeScreen(
-                            uiState = homeState,
-                            onToggleTask = homeViewModel::toggleTaskCompleted,
-                            onSnoozeTask = homeViewModel::snoozeTaskThreeDays,
-                            onSearchQueryChange = homeViewModel::updateSearchQuery,
-                            onNavigateTab = { tab -> selectedTab = tab },
-                            onSelectHeatmapDate = homeViewModel::selectHeatmapDate,
-                            onOpenQuickCapture = { showQuickCapture = true },
-                            onClearError = homeViewModel::clearError
-                        )
+                        StashTab.HOME -> {
+                            val homeViewModel: HomeViewModel = viewModel(
+                                factory = HomeViewModel.factory(repository)
+                            )
+                            val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+                            TabResumeRefreshEffect(homeViewModel::refreshTimeWindow)
+                            HomeScreen(
+                                uiState = homeState,
+                                onToggleTask = homeViewModel::toggleTaskCompleted,
+                                onSnoozeTask = homeViewModel::snoozeTaskThreeDays,
+                                onSearchQueryChange = homeViewModel::updateSearchQuery,
+                                onNavigateTab = { tab -> selectedTab = tab },
+                                onSelectHeatmapDate = homeViewModel::selectHeatmapDate,
+                                onOpenQuickCapture = { showQuickCapture = true },
+                                onClearError = homeViewModel::clearError
+                            )
+                        }
 
-                        StashTab.TASKS -> TasksScreen(
-                            uiState = tasksState,
-                            onSelectCategory = tasksViewModel::selectCategory,
-                            onToggleTask = tasksViewModel::toggleTaskCompleted,
-                            onSnoozeTask = tasksViewModel::snoozeTaskThreeDays,
-                            onDeleteTask = tasksViewModel::deleteTask,
-                            onToggleSubTask = tasksViewModel::toggleSubTaskCompleted,
-                            onAddSubTask = tasksViewModel::addSubTask,
-                            onDeleteSubTask = tasksViewModel::deleteSubTask,
-                            onAddCategory = tasksViewModel::addCategory,
-                            onOpenQuickCapture = { showQuickCapture = true },
-                            onClearError = tasksViewModel::clearError
-                        )
+                        StashTab.TASKS -> {
+                            val tasksViewModel: TasksViewModel = viewModel(
+                                factory = TasksViewModel.factory(repository)
+                            )
+                            val tasksState by tasksViewModel.uiState.collectAsStateWithLifecycle()
+                            TabResumeRefreshEffect(tasksViewModel::refreshTimeWindow)
+                            TasksScreen(
+                                uiState = tasksState,
+                                onSelectCategory = tasksViewModel::selectCategory,
+                                onToggleTask = tasksViewModel::toggleTaskCompleted,
+                                onSnoozeTask = tasksViewModel::snoozeTaskThreeDays,
+                                onDeleteTask = tasksViewModel::deleteTask,
+                                onToggleSubTask = tasksViewModel::toggleSubTaskCompleted,
+                                onAddSubTask = tasksViewModel::addSubTask,
+                                onDeleteSubTask = tasksViewModel::deleteSubTask,
+                                onAddCategory = tasksViewModel::addCategory,
+                                onOpenQuickCapture = { showQuickCapture = true },
+                                onClearError = tasksViewModel::clearError
+                            )
+                        }
 
-                        StashTab.NOTES -> NotesScreen(
-                            uiState = notesState,
-                            onFilterChange = notesViewModel::setFilter,
-                            onSearchQueryChange = notesViewModel::updateSearchQuery,
-                            onDeleteNote = notesViewModel::deleteNote,
-                            onOpenQuickCapture = { showQuickCapture = true },
-                            onClearError = notesViewModel::clearError
-                        )
+                        StashTab.NOTES -> {
+                            val notesViewModel: NotesViewModel = viewModel(
+                                factory = NotesViewModel.factory(repository)
+                            )
+                            val notesState by notesViewModel.uiState.collectAsStateWithLifecycle()
+                            NotesScreen(
+                                uiState = notesState,
+                                onFilterChange = notesViewModel::setFilter,
+                                onSearchQueryChange = notesViewModel::updateSearchQuery,
+                                onDeleteNote = notesViewModel::deleteNote,
+                                onOpenQuickCapture = { showQuickCapture = true },
+                                onClearError = notesViewModel::clearError
+                            )
+                        }
 
-                        StashTab.PROFILE -> ProfileScreen(
-                            uiState = profileState,
-                            onUpdateName = profileViewModel::updateName,
-                            onUpdateAvatar = profileViewModel::updateAvatar,
-                            onUpdateNotifications = profileViewModel::updateNotificationSettings,
-                            onAddCategory = profileViewModel::addCategory,
-                            onUpdateCategory = profileViewModel::updateCategory,
-                            onDeleteCategory = profileViewModel::deleteCategory,
-                            onSelectHeatmapDate = profileViewModel::selectHeatmapDate,
-                            onClearError = profileViewModel::clearError
-                        )
+                        StashTab.PROFILE -> {
+                            val profileViewModel: ProfileViewModel = viewModel(
+                                factory = ProfileViewModel.factory(repository)
+                            )
+                            val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
+                            TabResumeRefreshEffect(profileViewModel::refreshTimeWindow)
+                            ProfileScreen(
+                                uiState = profileState,
+                                onUpdateName = profileViewModel::updateName,
+                                onUpdateAvatar = profileViewModel::updateAvatar,
+                                onUpdateNotifications = profileViewModel::updateNotificationSettings,
+                                onAddCategory = profileViewModel::addCategory,
+                                onUpdateCategory = profileViewModel::updateCategory,
+                                onDeleteCategory = profileViewModel::deleteCategory,
+                                onSelectHeatmapDate = profileViewModel::selectHeatmapDate,
+                                onClearError = profileViewModel::clearError
+                            )
+                        }
                     }
 
                     FloatingBottomBar(
@@ -172,24 +170,30 @@ class MainActivity : ComponentActivity() {
                     )
 
                     if (showQuickCapture) {
+                        val categories by repository.observeCategories()
+                            .collectAsStateWithLifecycle(initialValue = emptyList())
                         QuickCaptureSheet(
-                            categories = homeState.categories,
-                            createAudioFile = homeViewModel::createAudioOutputFile,
+                            categories = categories,
+                            createAudioFile = repository::createAudioOutputFile,
                             onDismiss = { showQuickCapture = false },
                             onSave = { type, title, content, mediaUri, audioPath, categoryId, subTasks, onResult ->
-                                homeViewModel.saveQuickCapture(
-                                    type = type,
-                                    title = title,
-                                    content = content,
-                                    mediaUri = mediaUri,
-                                    internalAudioPath = audioPath,
-                                    categoryId = categoryId,
-                                    subTaskTitles = subTasks,
-                                    onResult = { success ->
-                                        onResult(success)
-                                        if (success) showQuickCapture = false
+                                container.appScope.launch {
+                                    val saved = runCatching {
+                                        repository.saveNote(
+                                            type = type,
+                                            title = title,
+                                            content = content,
+                                            mediaUri = mediaUri,
+                                            internalAudioPath = audioPath,
+                                            categoryId = categoryId,
+                                            subTaskTitles = subTasks
+                                        )
+                                    }.isSuccess
+                                    withContext(Dispatchers.Main) {
+                                        onResult(saved)
+                                        if (saved) showQuickCapture = false
                                     }
-                                )
+                                }
                             }
                         )
                     }
@@ -245,5 +249,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TabResumeRefreshEffect(onRefresh: () -> Unit) {
+    LaunchedEffect(Unit) { onRefresh() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) onRefresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 }

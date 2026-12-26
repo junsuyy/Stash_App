@@ -1,11 +1,9 @@
 package com.stash.app.ui.home
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.stash.app.data.local.CategoryEntity
-import com.stash.app.data.local.ItemType
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.dao.BentoStats
 import com.stash.app.data.repository.StashRepository
@@ -19,7 +17,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -157,39 +154,6 @@ class HomeViewModel(
         viewModelScope.launch {
             runCatching { repository.snoozeTaskThreeDays(taskId) }
                 .onFailure { actionErrorFlow.value = "Gagal menunda task." }
-        }
-    }
-
-    fun createAudioOutputFile(): File = repository.createAudioOutputFile()
-
-    fun saveQuickCapture(
-        type: ItemType,
-        title: String,
-        content: String,
-        mediaUri: Uri?,
-        internalAudioPath: String?,
-        categoryId: Long?,
-        subTaskTitles: List<String>,
-        onResult: (Boolean) -> Unit
-    ) {
-        viewModelScope.launch {
-            runCatching {
-                repository.saveNote(
-                    type = type,
-                    title = title,
-                    content = content,
-                    mediaUri = mediaUri,
-                    internalAudioPath = internalAudioPath,
-                    categoryId = categoryId,
-                    subTaskTitles = subTaskTitles
-                )
-            }.onSuccess {
-                refreshTimeWindow()
-                onResult(true)
-            }.onFailure {
-                actionErrorFlow.value = "Gagal menyimpan data ke penyimpanan lokal."
-                onResult(false)
-            }
         }
     }
 

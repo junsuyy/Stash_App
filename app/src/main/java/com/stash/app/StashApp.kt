@@ -32,6 +32,7 @@ class AppContainer(context: Context) {
             categoryDao = database.categoryDao(),
             mediaHelper = mediaStorageHelper,
             profilePrefs = profilePreferences,
+            // Suspend until widget update completes so broadcast receivers keep process alive via goAsync.
             onTasksChanged = { TasksWidget.refreshAll(appContext) },
             onTaskSettled = { taskId -> NotificationHelper.cancelTaskNotification(appContext, taskId) },
             onNotificationSettingsChanged = { enabled, hour ->
