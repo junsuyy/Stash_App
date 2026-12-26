@@ -65,9 +65,6 @@ class StashRepository(
 
     fun observeTasks(): Flow<List<NoteWithDetails>> = noteDao.observeTasks()
 
-    fun observePriorityTasks(limit: Int = 3): Flow<List<NoteWithDetails>> =
-        noteDao.observePriorityTasks(limit)
-
     fun observeBentoStats(nowMs: Long = System.currentTimeMillis()): Flow<BentoStats> =
         noteDao.observeBentoStats(nowMs - OVERDUE_AGE_MS)
 

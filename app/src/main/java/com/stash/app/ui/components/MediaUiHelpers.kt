@@ -997,8 +997,8 @@ fun animatedTaskTitleColor(completed: Boolean): Color {
 fun EmptyStatePanel(
     @DrawableRes iconRes: Int,
     title: String,
-    subtitle: String? = null,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     containerColor: Color = StashColors.SurfaceSolid,
     primaryActionLabel: String? = null,
     onPrimaryAction: (() -> Unit)? = null,

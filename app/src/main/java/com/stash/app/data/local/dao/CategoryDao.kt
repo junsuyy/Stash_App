@@ -14,9 +14,6 @@ interface CategoryDao {
     @Query("SELECT * FROM categories ORDER BY isDefault DESC, id ASC")
     fun observeAll(): Flow<List<CategoryEntity>>
 
-    @Query("SELECT * FROM categories ORDER BY isDefault DESC, id ASC")
-    suspend fun getAllOnce(): List<CategoryEntity>
-
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(category: CategoryEntity): Long
 

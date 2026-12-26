@@ -5,7 +5,6 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
-import androidx.room.Update
 import com.stash.app.data.local.NoteEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.SubTaskEntity
@@ -62,10 +61,6 @@ interface NoteDao {
     @Transaction
     @Query("SELECT * FROM notes WHERE type = 'TASK' ORDER BY isCompleted ASC, createdAt ASC")
     fun observeTasks(): Flow<List<NoteWithDetails>>
-
-    @Transaction
-    @Query("SELECT * FROM notes WHERE type = 'TASK' AND isCompleted = 0 ORDER BY createdAt ASC LIMIT :limit")
-    fun observePriorityTasks(limit: Int = 3): Flow<List<NoteWithDetails>>
 
     @Transaction
     @Query("SELECT * FROM notes WHERE type = 'TASK' AND isCompleted = 0 ORDER BY createdAt ASC LIMIT :limit")
@@ -145,9 +140,6 @@ interface NoteDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNote(note: NoteEntity): Long
-
-    @Update
-    suspend fun updateNote(note: NoteEntity)
 
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun deleteNoteById(id: Long)
