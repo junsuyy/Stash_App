@@ -59,12 +59,15 @@ import com.stash.app.R
 import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.repository.StashRepository
+import com.stash.app.ui.components.AnimatedSquircleCheckbox
 import com.stash.app.ui.components.AudioMiniPlayer
 import com.stash.app.ui.components.CategoryBadgeChip
 import com.stash.app.ui.components.CategoryEditorDialog
+import com.stash.app.ui.components.EmptyStatePanel
 import com.stash.app.ui.components.ErrorBanner
 import com.stash.app.ui.components.MediaAttachmentCard
 import com.stash.app.ui.components.TaskAgeBadge
+import com.stash.app.ui.components.animatedTaskTitleColor
 import com.stash.app.ui.theme.StashColors
 import com.stash.app.ui.theme.StashRadii
 import com.stash.app.ui.theme.StashTextStyles
@@ -203,51 +206,34 @@ fun TasksScreen(
             }
 
             uiState.pendingTasks.isEmpty() && uiState.completedTasks.isEmpty() -> {
+                val isFiltered = uiState.selectedCategoryId != null && uiState.totalTaskCount > 0
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 20.dp),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(StashRadii.TaskCard),
-                        color = StashColors.SurfaceSolid
-                    ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            val isFiltered = uiState.selectedCategoryId != null && uiState.totalTaskCount > 0
-                            Text(
-                                text = if (isFiltered) {
-                                    "Belum ada task di kategori ini."
-                                } else {
-                                    "Belum ada task tersimpan."
-                                },
-                                style = StashTextStyles.TaskTitle,
-                                color = StashColors.TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = if (isFiltered) {
-                                    "Pilih All untuk melihat seluruh task atau tambah task baru di kategori ini."
-                                } else {
-                                    "Tekan tombol + untuk mencatat task pertama lengkap dengan sub-tasks."
-                                },
-                                style = StashTextStyles.BodyText,
-                                color = StashColors.TextSecondaryOnAmbient
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (isFiltered) {
-                                    TextButton(onClick = { onSelectCategory(null) }) {
-                                        Text("Tampilkan All", color = StashColors.AccentPrimary)
-                                    }
-                                }
-                                TextButton(onClick = onOpenQuickCapture) {
-                                    Text("Buat Task Baru", color = StashColors.AccentPrimary)
-                                }
-                            }
-                        }
-                    }
+                    EmptyStatePanel(
+                        iconRes = if (isFiltered) {
+                            R.drawable.ic_search_rounded
+                        } else {
+                            R.drawable.ic_check_square_rounded
+                        },
+                        title = if (isFiltered) {
+                            "Belum ada task di kategori ini."
+                        } else {
+                            "Belum ada task tersimpan."
+                        },
+                        subtitle = if (isFiltered) {
+                            "Pilih All untuk melihat seluruh task atau tambah task baru di kategori ini."
+                        } else {
+                            "Tekan tombol + untuk mencatat task pertama lengkap dengan sub-tasks."
+                        },
+                        primaryActionLabel = "Buat Task Baru",
+                        onPrimaryAction = onOpenQuickCapture,
+                        secondaryActionLabel = if (isFiltered) "Tampilkan All" else null,
+                        onSecondaryAction = if (isFiltered) ({ onSelectCategory(null) }) else null
+                    )
                 }
             }
 
@@ -261,25 +247,11 @@ fun TasksScreen(
                 ) {
                     if (uiState.pendingTasks.isEmpty()) {
                         item(key = "all_done_notice") {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(StashRadii.TaskCard),
-                                color = StashColors.SurfaceSolid
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Text(
-                                        text = "Semua task aktif pada filter ini sudah selesai.",
-                                        style = StashTextStyles.TaskTitle,
-                                        color = StashColors.TextPrimary
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Tambah task baru lewat tombol + atau buka daftar selesai di bawah.",
-                                        style = StashTextStyles.BodyText,
-                                        color = StashColors.TextSecondaryOnAmbient
-                                    )
-                                }
-                            }
+                            EmptyStatePanel(
+                                iconRes = R.drawable.ic_check_circle_rounded,
+                                title = "Semua task aktif pada filter ini sudah selesai.",
+                                subtitle = "Tambah task baru lewat tombol + atau buka daftar selesai di bawah."
+                            )
                         }
                     } else {
                         items(uiState.pendingTasks, key = { it.note.id }) { item ->
@@ -502,13 +474,16 @@ private fun TaskDetailCard(
         )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
+            val displayTitle = note.title.ifBlank { note.content }
+            val titleColor = animatedTaskTitleColor(note.isCompleted)
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                SquircleCheckbox(
+                AnimatedSquircleCheckbox(
                     checked = note.isCompleted,
-                    description = if (note.isCompleted) "Batal selesaikan ${note.title}" else "Selesaikan ${note.title}",
+                    description = if (note.isCompleted) "Batal selesaikan $displayTitle" else "Selesaikan $displayTitle",
                     onClick = onToggleTask
                 )
 
@@ -518,9 +493,9 @@ private fun TaskDetailCard(
                         .padding(top = 8.dp)
                 ) {
                     Text(
-                        text = note.title.ifBlank { note.content },
+                        text = displayTitle,
                         style = StashTextStyles.TaskTitle,
-                        color = if (note.isCompleted) StashColors.TextSecondaryOnAmbient else StashColors.TextPrimary,
+                        color = titleColor,
                         textDecoration = if (note.isCompleted) TextDecoration.LineThrough else null
                     )
 
@@ -589,20 +564,22 @@ private fun TaskDetailCard(
                 HorizontalDivider(color = StashColors.BorderSubtle)
                 Spacer(modifier = Modifier.height(6.dp))
                 orderedSubTasks.forEach { subTask ->
+                    val subTaskTitleColor = animatedTaskTitleColor(subTask.isCompleted)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SquircleCheckbox(
+                        AnimatedSquircleCheckbox(
                             checked = subTask.isCompleted,
                             description = "Sub-task ${subTask.title}",
                             onClick = { onToggleSubTask(subTask.id, !subTask.isCompleted) },
-                            boxSizeDp = 18
+                            boxSizeDp = 18,
+                            touchTargetDp = 44
                         )
                         Text(
                             text = subTask.title,
                             style = StashTextStyles.BodyText,
-                            color = if (subTask.isCompleted) StashColors.TextSecondaryOnAmbient else StashColors.TextPrimary,
+                            color = subTaskTitleColor,
                             textDecoration = if (subTask.isCompleted) TextDecoration.LineThrough else null,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -699,48 +676,6 @@ private fun TaskDetailCard(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SquircleCheckbox(
-    checked: Boolean,
-    description: String,
-    onClick: () -> Unit,
-    boxSizeDp: Int = 22
-) {
-    val shape = RoundedCornerShape(StashRadii.Squircle)
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(shape)
-            .clickable(role = Role.Checkbox, onClick = onClick)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(boxSizeDp.dp)
-                .clip(shape)
-                .background(if (checked) StashColors.AccentPrimary else Color.White, shape)
-                .border(
-                    BorderStroke(
-                        1.5.dp,
-                        if (checked) StashColors.AccentPrimary else StashColors.TextSecondary
-                    ),
-                    shape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            if (checked) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_check_rounded),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size((boxSizeDp - 8).dp)
-                )
             }
         }
     }

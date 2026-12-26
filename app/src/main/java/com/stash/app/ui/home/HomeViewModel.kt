@@ -7,7 +7,10 @@ import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.dao.BentoStats
 import com.stash.app.data.repository.StashRepository
+import com.stash.app.data.repository.TaskToggleHold
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +30,7 @@ data class HomeUiState(
     val dailyCounts: Map<LocalDate, Int> = emptyMap(),
     val streakDays: Int = 0,
     val priorityTasks: List<NoteWithDetails> = emptyList(),
+    val recentCompletedTasks: List<NoteWithDetails> = emptyList(),
     val overdueTasks: List<NoteWithDetails> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val nowMs: Long = System.currentTimeMillis(),
@@ -47,6 +51,8 @@ class HomeViewModel(
     private val selectedDateFlow = MutableStateFlow<LocalDate?>(null)
     private val searchQueryFlow = MutableStateFlow("")
     private val actionErrorFlow = MutableStateFlow<String?>(null)
+    private val bucketHold = TaskToggleHold(viewModelScope)
+    private var expiryJob: Job? = null
 
     private val dashboardFlow = nowMsFlow.flatMapLatest { nowMs ->
         val since14dMs = LocalDate.now()
@@ -60,12 +66,31 @@ class HomeViewModel(
             repository.observeBentoStats(nowMs),
             repository.observeCompletedTimestamps(since14dMs),
             repository.observeTasks(),
-            repository.observeCategories()
-        ) { profile, bento, timestamps, allTasks, categories ->
+            repository.observeCategories(),
+            bucketHold.heldBuckets
+        ) { values ->
+            val profile = values[0] as com.stash.app.data.prefs.UserProfile
+            val bento = values[1] as BentoStats
+            @Suppress("UNCHECKED_CAST")
+            val timestamps = values[2] as List<Long>
+            @Suppress("UNCHECKED_CAST")
+            val allTasks = values[3] as List<NoteWithDetails>
+            @Suppress("UNCHECKED_CAST")
+            val categories = values[4] as List<CategoryEntity>
+            @Suppress("UNCHECKED_CAST")
+            val heldBuckets = values[5] as Map<Long, Boolean>
+
             val dailyCounts = StashRepository.bucketCompletionsByDay(timestamps)
             val streakDays = StashRepository.calculateStreakDays(dailyCounts)
-            val pending = allTasks.filter { !it.note.isCompleted }
-            val overdue = pending.filter { (nowMs - it.note.createdAt) >= StashRepository.OVERDUE_AGE_MS }
+            val (pending, recentCompletedAll) = StashRepository.partitionTasksWithHold(
+                tasks = allTasks,
+                heldBuckets = heldBuckets,
+                nowMs = nowMs
+            )
+            scheduleNextExpiry(recentCompletedAll)
+            val overdue = allTasks.filter {
+                !it.note.isCompleted && (nowMs - it.note.createdAt) >= StashRepository.OVERDUE_AGE_MS
+            }
             HomeUiState(
                 userName = profile.name,
                 avatarPath = profile.avatarPath,
@@ -73,6 +98,7 @@ class HomeViewModel(
                 dailyCounts = dailyCounts,
                 streakDays = streakDays,
                 priorityTasks = pending.take(3),
+                recentCompletedTasks = recentCompletedAll.take(5),
                 overdueTasks = overdue,
                 categories = categories,
                 nowMs = nowMs,
@@ -144,9 +170,21 @@ class HomeViewModel(
     }
 
     fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
+        bucketHold.holdForToggle(taskId, completed)
         viewModelScope.launch {
             runCatching { repository.toggleTaskCompleted(taskId, completed) }
                 .onFailure { actionErrorFlow.value = "Gagal memperbarui status task." }
+        }
+    }
+
+    private fun scheduleNextExpiry(recentCompleted: List<NoteWithDetails>) {
+        expiryJob?.cancel()
+        val earliestCompletedAt = recentCompleted.mapNotNull { it.note.completedAt }.minOrNull() ?: return
+        val delayMs = (earliestCompletedAt + StashRepository.RECENT_COMPLETED_WINDOW_MS - System.currentTimeMillis())
+            .coerceAtLeast(1_000L)
+        expiryJob = viewModelScope.launch {
+            delay(delayMs)
+            refreshTimeWindow()
         }
     }
 

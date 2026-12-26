@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.repository.StashRepository
+import com.stash.app.data.repository.TaskToggleHold
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,14 +33,26 @@ class TasksViewModel(
     private val selectedCategoryIdFlow = MutableStateFlow<Long?>(null)
     private val nowMsFlow = MutableStateFlow(System.currentTimeMillis())
     private val actionErrorFlow = MutableStateFlow<String?>(null)
+    private val bucketHold = TaskToggleHold(viewModelScope)
 
     val uiState: StateFlow<TasksUiState> = combine(
         repository.observeTasks(),
         repository.observeCategories(),
         selectedCategoryIdFlow,
         nowMsFlow,
-        actionErrorFlow
-    ) { allTasks, categories, selectedCategoryId, nowMs, actionError ->
+        actionErrorFlow,
+        bucketHold.heldBuckets
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val allTasks = values[0] as List<NoteWithDetails>
+        @Suppress("UNCHECKED_CAST")
+        val categories = values[1] as List<CategoryEntity>
+        val selectedCategoryId = values[2] as Long?
+        val nowMs = values[3] as Long
+        val actionError = values[4] as String?
+        @Suppress("UNCHECKED_CAST")
+        val heldBuckets = values[5] as Map<Long, Boolean>
+
         val effectiveCategoryId = selectedCategoryId?.takeIf { id ->
             categories.any { it.id == id }
         }
@@ -48,9 +61,11 @@ class TasksViewModel(
         } else {
             allTasks.filter { it.note.categoryId == effectiveCategoryId }
         }
-        val pending = filtered.filter { !it.note.isCompleted }
-        val completed = filtered.filter { it.note.isCompleted }
-            .sortedByDescending { it.note.completedAt ?: it.note.createdAt }
+        val (pending, completed) = StashRepository.partitionTasksWithHold(
+            tasks = filtered,
+            heldBuckets = heldBuckets,
+            nowMs = null
+        )
 
         TasksUiState(
             categories = categories,
@@ -84,6 +99,7 @@ class TasksViewModel(
     }
 
     fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
+        bucketHold.holdForToggle(taskId, completed)
         viewModelScope.launch {
             runCatching { repository.toggleTaskCompleted(taskId, completed) }
                 .onFailure { actionErrorFlow.value = "Gagal memperbarui status task." }

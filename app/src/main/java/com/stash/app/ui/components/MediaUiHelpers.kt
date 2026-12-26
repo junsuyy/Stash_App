@@ -7,6 +7,17 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,6 +26,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -50,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -670,4 +685,180 @@ fun CategoryEditorDialog(
             }
         }
     )
+}
+
+@Composable
+fun AnimatedSquircleCheckbox(
+    checked: Boolean,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    boxSizeDp: Int = 22,
+    touchTargetDp: Int = 48
+) {
+    val shape = RoundedCornerShape(StashRadii.Squircle)
+    val fillColor by animateColorAsState(
+        targetValue = if (checked) StashColors.AccentPrimary else Color.White,
+        animationSpec = tween(durationMillis = 180),
+        label = "checkbox_fill"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) StashColors.AccentPrimary else StashColors.TextSecondary,
+        animationSpec = tween(durationMillis = 180),
+        label = "checkbox_border"
+    )
+    val tapScale = remember { Animatable(1f) }
+    var lastChecked by remember { mutableStateOf(checked) }
+
+    LaunchedEffect(checked) {
+        if (checked != lastChecked) {
+            lastChecked = checked
+            tapScale.snapTo(0.84f)
+            tapScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(touchTargetDp.dp)
+            .clip(shape)
+            .clickable(role = Role.Checkbox, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .scale(tapScale.value)
+                .size(boxSizeDp.dp)
+                .clip(shape)
+                .background(fillColor, shape)
+                .border(BorderStroke(1.5.dp, borderColor), shape),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedVisibility(
+                visible = checked,
+                enter = scaleIn(initialScale = 0.55f, animationSpec = tween(160)) + fadeIn(tween(140)),
+                exit = scaleOut(targetScale = 0.55f, animationSpec = tween(120)) + fadeOut(tween(100))
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_check_rounded),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size((boxSizeDp - 8).dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun animatedTaskTitleColor(completed: Boolean): Color {
+    val color by animateColorAsState(
+        targetValue = if (completed) StashColors.TextSecondaryOnAmbient else StashColors.TextPrimary,
+        animationSpec = tween(durationMillis = 180),
+        label = "task_title_color"
+    )
+    return color
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun EmptyStatePanel(
+    @DrawableRes iconRes: Int,
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    containerColor: Color = StashColors.SurfaceSolid,
+    primaryActionLabel: String? = null,
+    onPrimaryAction: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(StashRadii.TaskCard),
+        color = containerColor
+    ) {
+        Column(modifier = Modifier.padding(if (subtitle != null) 18.dp else 14.dp)) {
+            Row(
+                verticalAlignment = if (subtitle != null) Alignment.Top else Alignment.CenterVertically
+            ) {
+                val badgeSize = if (subtitle != null) 44.dp else 36.dp
+                Box(
+                    modifier = Modifier
+                        .size(badgeSize)
+                        .clip(RoundedCornerShape(if (subtitle != null) 12.dp else 10.dp))
+                        .background(StashColors.AccentSoftBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = null,
+                        tint = StashColors.AccentPrimary,
+                        modifier = Modifier.size(if (subtitle != null) 22.dp else 18.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = StashTextStyles.TaskTitle,
+                        color = StashColors.TextPrimary
+                    )
+                    if (subtitle != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = subtitle,
+                            style = StashTextStyles.BodyText,
+                            color = StashColors.TextSecondaryOnAmbient
+                        )
+                    }
+                }
+            }
+
+            val hasActions = (primaryActionLabel != null && onPrimaryAction != null) ||
+                (secondaryActionLabel != null && onSecondaryAction != null)
+            if (hasActions) {
+                Spacer(modifier = Modifier.height(10.dp))
+                FlowRow(
+                    modifier = Modifier.padding(start = 56.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (secondaryActionLabel != null && onSecondaryAction != null) {
+                        TextButton(
+                            onClick = onSecondaryAction,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = secondaryActionLabel,
+                                style = StashTextStyles.LabelMuted,
+                                color = StashColors.AccentPrimary
+                            )
+                        }
+                    }
+                    if (primaryActionLabel != null && onPrimaryAction != null) {
+                        TextButton(
+                            onClick = onPrimaryAction,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = primaryActionLabel,
+                                style = StashTextStyles.LabelMuted,
+                                color = StashColors.AccentPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

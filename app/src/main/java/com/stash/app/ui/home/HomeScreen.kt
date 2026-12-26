@@ -1,6 +1,7 @@
 package com.stash.app.ui.home
 
 import android.graphics.Bitmap
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -35,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -54,12 +57,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stash.app.R
 import com.stash.app.data.local.NoteWithDetails
+import com.stash.app.ui.components.AnimatedSquircleCheckbox
 import com.stash.app.ui.components.BentoStatCard
 import com.stash.app.ui.components.CategoryBadgeChip
 import com.stash.app.ui.components.CobaltHeatmapStrip
 import com.stash.app.ui.components.DayDetailSheet
+import com.stash.app.ui.components.EmptyStatePanel
 import com.stash.app.ui.components.StashTab
 import com.stash.app.ui.components.TaskAgeBadge
+import com.stash.app.ui.components.animatedTaskTitleColor
 import com.stash.app.ui.components.decodeSampledBitmap
 import com.stash.app.ui.theme.StashColors
 import com.stash.app.ui.theme.StashRadii
@@ -450,50 +456,72 @@ private fun PriorityTasksSheet(
                     }
                 }
 
-                uiState.priorityTasks.isEmpty() -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(StashRadii.TaskCard))
-                            .background(StashColors.SurfaceMuted)
-                            .padding(18.dp),
-                        horizontalAlignment = Alignment.Start
-                    ) {
-                        Text(
-                            text = "Belum ada task aktif.",
-                            style = StashTextStyles.TaskTitle,
-                            color = StashColors.TextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Tambahkan task pertama lewat tombol + di kanan bawah.",
-                            style = StashTextStyles.BodyText,
-                            color = StashColors.TextSecondaryOnAmbient
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        TextButton(
-                            onClick = onOpenQuickCapture,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Buat Task Baru",
-                                style = StashTextStyles.LabelMuted,
-                                color = StashColors.AccentPrimary
-                            )
-                        }
-                    }
+                uiState.priorityTasks.isEmpty() && uiState.recentCompletedTasks.isEmpty() -> {
+                    EmptyStatePanel(
+                        iconRes = R.drawable.ic_check_circle_rounded,
+                        title = "Belum ada task aktif.",
+                        subtitle = "Tambahkan task pertama lewat tombol + di kanan bawah.",
+                        containerColor = StashColors.SurfaceMuted,
+                        primaryActionLabel = "Buat Task Baru",
+                        onPrimaryAction = onOpenQuickCapture
+                    )
                 }
 
                 else -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        uiState.priorityTasks.forEach { item ->
-                            PriorityTaskRow(
-                                item = item,
-                                nowMs = uiState.nowMs,
-                                onToggleCompleted = { checked ->
-                                    onToggleTask(item.note.id, checked)
-                                }
+                    Column(
+                        modifier = Modifier.animateContentSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (uiState.priorityTasks.isEmpty()) {
+                            EmptyStatePanel(
+                                iconRes = R.drawable.ic_check_circle_rounded,
+                                title = "Semua task aktif selesai.",
+                                containerColor = StashColors.SurfaceMuted
                             )
+                        } else {
+                            uiState.priorityTasks.forEach { item ->
+                                key(item.note.id) {
+                                    PriorityTaskRow(
+                                        item = item,
+                                        nowMs = uiState.nowMs,
+                                        onToggleCompleted = { checked ->
+                                            onToggleTask(item.note.id, checked)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (uiState.recentCompletedTasks.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Sudah selesai (${uiState.recentCompletedTasks.size})",
+                                    style = StashTextStyles.LabelMuted,
+                                    color = StashColors.TextSecondaryOnAmbient
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.weight(1f),
+                                    color = StashColors.BorderSubtle
+                                )
+                            }
+
+                            uiState.recentCompletedTasks.forEach { item ->
+                                key("done_${item.note.id}") {
+                                    PriorityTaskRow(
+                                        item = item,
+                                        nowMs = uiState.nowMs,
+                                        onToggleCompleted = { checked ->
+                                            onToggleTask(item.note.id, checked)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -509,7 +537,9 @@ private fun PriorityTaskRow(
     onToggleCompleted: (Boolean) -> Unit
 ) {
     val note = item.note
+    val displayTitle = note.title.ifBlank { note.content }
     val cardShape = RoundedCornerShape(StashRadii.TaskCard)
+    val titleColor = animatedTaskTitleColor(note.isCompleted)
 
     Row(
         modifier = Modifier
@@ -519,48 +549,15 @@ private fun PriorityTaskRow(
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val checkboxShape = RoundedCornerShape(StashRadii.Squircle)
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(checkboxShape)
-                .clickable(role = Role.Checkbox) { onToggleCompleted(!note.isCompleted) }
-                .semantics {
-                    contentDescription = if (note.isCompleted) {
-                        "Tandai ${note.title} belum selesai"
-                    } else {
-                        "Selesaikan ${note.title}"
-                    }
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(checkboxShape)
-                    .background(
-                        if (note.isCompleted) StashColors.AccentPrimary else Color.White,
-                        checkboxShape
-                    )
-                    .border(
-                        BorderStroke(
-                            1.5.dp,
-                            if (note.isCompleted) StashColors.AccentPrimary else StashColors.TextSecondary
-                        ),
-                        checkboxShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (note.isCompleted) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_check_rounded),
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
+        AnimatedSquircleCheckbox(
+            checked = note.isCompleted,
+            description = if (note.isCompleted) {
+                "Tandai $displayTitle belum selesai"
+            } else {
+                "Selesaikan $displayTitle"
+            },
+            onClick = { onToggleCompleted(!note.isCompleted) }
+        )
 
         Column(
             modifier = Modifier
@@ -568,9 +565,9 @@ private fun PriorityTaskRow(
                 .padding(end = 8.dp)
         ) {
             Text(
-                text = note.title.ifBlank { note.content },
+                text = displayTitle,
                 style = StashTextStyles.TaskTitle,
-                color = if (note.isCompleted) StashColors.TextSecondaryOnAmbient else StashColors.TextPrimary,
+                color = titleColor,
                 textDecoration = if (note.isCompleted) TextDecoration.LineThrough else null,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -586,7 +583,9 @@ private fun PriorityTaskRow(
                     CategoryBadgeChip(category = category)
                 }
 
-                TaskAgeBadge(createdAt = note.createdAt, nowMs = nowMs)
+                if (!note.isCompleted) {
+                    TaskAgeBadge(createdAt = note.createdAt, nowMs = nowMs)
+                }
             }
         }
     }

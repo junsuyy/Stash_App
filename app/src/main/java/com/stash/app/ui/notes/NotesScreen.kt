@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.stash.app.R
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.ui.components.AudioMiniPlayer
+import com.stash.app.ui.components.EmptyStatePanel
 import com.stash.app.ui.components.ErrorBanner
 import com.stash.app.ui.components.MediaAttachmentCard
 import com.stash.app.ui.theme.StashColors
@@ -213,49 +214,30 @@ fun NotesScreen(
                         .padding(horizontal = 20.dp),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(StashRadii.TaskCard),
-                        color = StashColors.SurfaceSolid
-                    ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            Text(
-                                text = if (hasActiveFilterOrSearch) {
-                                    "Tidak ada catatan yang cocok."
-                                } else {
-                                    "Vault catatan masih kosong."
-                                },
-                                style = StashTextStyles.TaskTitle,
-                                color = StashColors.TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = if (hasActiveFilterOrSearch) {
-                                    "Ubah kata kunci pencarian atau pilih filter All."
-                                } else {
-                                    "Simpan ide, link, foto, video, atau voice note lewat tombol + tanpa mengotori galeri."
-                                },
-                                style = StashTextStyles.BodyText,
-                                color = StashColors.TextSecondaryOnAmbient
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (hasActiveFilterOrSearch) {
-                                    TextButton(
-                                        onClick = {
-                                            onFilterChange(NoteFilter.ALL)
-                                            onSearchQueryChange("")
-                                        }
-                                    ) {
-                                        Text("Reset Filter", color = StashColors.AccentPrimary)
-                                    }
-                                }
-                                TextButton(onClick = onOpenQuickCapture) {
-                                    Text("Buat Catatan Baru", color = StashColors.AccentPrimary)
-                                }
-                            }
-                        }
-                    }
+                    EmptyStatePanel(
+                        iconRes = if (hasActiveFilterOrSearch) {
+                            R.drawable.ic_search_rounded
+                        } else {
+                            R.drawable.ic_folder_note_rounded
+                        },
+                        title = if (hasActiveFilterOrSearch) {
+                            "Tidak ada catatan yang cocok."
+                        } else {
+                            "Vault catatan masih kosong."
+                        },
+                        subtitle = if (hasActiveFilterOrSearch) {
+                            "Ubah kata kunci pencarian atau pilih filter All."
+                        } else {
+                            "Simpan ide, link, foto, video, atau voice note lewat tombol + tanpa mengotori galeri."
+                        },
+                        primaryActionLabel = "Buat Catatan Baru",
+                        onPrimaryAction = onOpenQuickCapture,
+                        secondaryActionLabel = if (hasActiveFilterOrSearch) "Reset Filter" else null,
+                        onSecondaryAction = if (hasActiveFilterOrSearch) ({
+                            onFilterChange(NoteFilter.ALL)
+                            onSearchQueryChange("")
+                        }) else null
+                    )
                 }
             }
 

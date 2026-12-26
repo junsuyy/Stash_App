@@ -1,5 +1,8 @@
 package com.stash.app
 
+import com.stash.app.data.local.ItemType
+import com.stash.app.data.local.NoteEntity
+import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.dao.CompletedTaskStamp
 import com.stash.app.data.repository.StashRepository
 import com.stash.app.ui.components.heatmapLevelForCount
@@ -78,5 +81,69 @@ class DataLayerLogicTest {
 
         val evening = LocalDateTime.of(2026, 12, 26, 10, 0)
         assertEquals(23L * 60L, OverdueCheckWorker.calculateInitialDelayMinutes(9, evening))
+    }
+
+    @Test
+    fun recentCompletedTasksKeepUnder24hAndDropAt24h() {
+        val nowMs = 1_766_700_000_000L
+        val under24h = nowMs - (StashRepository.RECENT_COMPLETED_WINDOW_MS - 1L)
+        val recentOlder = nowMs - (2L * 60L * 60L * 1000L)
+        val exact24h = nowMs - StashRepository.RECENT_COMPLETED_WINDOW_MS
+
+        fun task(id: Long, completed: Boolean, completedAt: Long?) = NoteWithDetails(
+            note = NoteEntity(
+                id = id,
+                type = ItemType.TASK,
+                title = "Task $id",
+                isCompleted = completed,
+                completedAt = completedAt
+            ),
+            category = null,
+            subTasks = emptyList()
+        )
+
+        val result = StashRepository.filterRecentCompletedTasks(
+            tasks = listOf(
+                task(1L, true, under24h),
+                task(2L, true, recentOlder),
+                task(3L, true, exact24h),
+                task(4L, false, recentOlder)
+            ),
+            nowMs = nowMs
+        )
+
+        assertEquals(listOf(2L, 1L), result.map { it.note.id })
+    }
+
+    @Test
+    fun partitionTasksWithHoldKeepsToggledTaskInPreToggleBucket() {
+        val nowMs = 1_766_700_000_000L
+        fun task(id: Long, completed: Boolean, completedAt: Long? = null) = NoteWithDetails(
+            note = NoteEntity(
+                id = id,
+                type = ItemType.TASK,
+                title = "Task $id",
+                isCompleted = completed,
+                completedAt = completedAt
+            ),
+            category = null,
+            subTasks = emptyList()
+        )
+
+        val (pendingAfterCheck, completedAfterCheck) = StashRepository.partitionTasksWithHold(
+            tasks = listOf(task(1L, completed = true, completedAt = nowMs)),
+            heldBuckets = mapOf(1L to false),
+            nowMs = nowMs
+        )
+        assertEquals(listOf(1L), pendingAfterCheck.map { it.note.id })
+        assertEquals(emptyList<Long>(), completedAfterCheck.map { it.note.id })
+
+        val (pendingAfterUncheck, completedAfterUncheck) = StashRepository.partitionTasksWithHold(
+            tasks = listOf(task(2L, completed = false, completedAt = null)),
+            heldBuckets = mapOf(2L to true),
+            nowMs = nowMs
+        )
+        assertEquals(emptyList<Long>(), pendingAfterUncheck.map { it.note.id })
+        assertEquals(listOf(2L), completedAfterUncheck.map { it.note.id })
     }
 }

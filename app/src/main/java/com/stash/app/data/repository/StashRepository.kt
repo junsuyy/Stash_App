@@ -13,8 +13,15 @@ import com.stash.app.data.local.dao.NoteDao
 import com.stash.app.data.media.MediaStorageHelper
 import com.stash.app.data.prefs.ProfilePreferences
 import com.stash.app.data.prefs.UserProfile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -204,6 +211,34 @@ class StashRepository(
     companion object {
         const val OVERDUE_AGE_MS: Long = 7L * 24L * 60L * 60L * 1000L
         const val SNOOZE_DURATION_MS: Long = 3L * 24L * 60L * 60L * 1000L
+        const val RECENT_COMPLETED_WINDOW_MS: Long = 24L * 60L * 60L * 1000L
+
+        fun partitionTasksWithHold(
+            tasks: List<NoteWithDetails>,
+            heldBuckets: Map<Long, Boolean>,
+            nowMs: Long? = null
+        ): Pair<List<NoteWithDetails>, List<NoteWithDetails>> {
+            val pending = tasks.filter { !(heldBuckets[it.note.id] ?: it.note.isCompleted) }
+            val completed = tasks.filter { item ->
+                val hold = heldBuckets[item.note.id]
+                when {
+                    hold != null -> hold
+                    nowMs == null -> item.note.isCompleted
+                    else -> {
+                        val doneAt = item.note.completedAt
+                        item.note.isCompleted &&
+                            doneAt != null &&
+                            (nowMs - doneAt) < RECENT_COMPLETED_WINDOW_MS
+                    }
+                }
+            }.sortedByDescending { it.note.completedAt ?: it.note.createdAt }
+            return pending to completed
+        }
+
+        fun filterRecentCompletedTasks(
+            tasks: List<NoteWithDetails>,
+            nowMs: Long
+        ): List<NoteWithDetails> = partitionTasksWithHold(tasks, emptyMap(), nowMs).second
 
         fun bucketCompletionsByDay(
             timestamps: List<Long>,
@@ -243,6 +278,30 @@ class StashRepository(
                 cursor = cursor.minusDays(1)
             }
             return streak
+        }
+    }
+}
+
+/**
+ * Anchors a toggled task in its pre-toggle bucket briefly so the checkbox
+ * and strikethrough transitions complete before the row transfers lists.
+ */
+class TaskToggleHold(
+    private val scope: CoroutineScope,
+    private val holdDurationMs: Long = 260L
+) {
+    private val _heldBuckets = MutableStateFlow<Map<Long, Boolean>>(emptyMap())
+    val heldBuckets: StateFlow<Map<Long, Boolean>> = _heldBuckets.asStateFlow()
+    private val jobs = mutableMapOf<Long, Job>()
+
+    fun holdForToggle(taskId: Long, targetCompleted: Boolean) {
+        val currentBucketCompleted = _heldBuckets.value[taskId] ?: !targetCompleted
+        jobs.remove(taskId)?.cancel()
+        _heldBuckets.value = _heldBuckets.value + (taskId to currentBucketCompleted)
+        jobs[taskId] = scope.launch {
+            delay(holdDurationMs)
+            jobs.remove(taskId)
+            _heldBuckets.value = _heldBuckets.value - taskId
         }
     }
 }

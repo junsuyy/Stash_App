@@ -174,13 +174,30 @@ private fun TasksWidgetContent(
                     .padding(12.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
-                Text(
-                    text = "Semua task selesai. Ketuk untuk tambah task.",
-                    style = TextStyle(
-                        color = ColorProvider(StashColors.TextSecondaryOnAmbient),
-                        fontSize = 12.sp
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = GlanceModifier
+                            .size(28.dp)
+                            .cornerRadius(8.dp)
+                            .background(ColorProvider(StashColors.AccentSoftBg)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            provider = ImageProvider(R.drawable.ic_check_circle_rounded),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(ColorProvider(StashColors.AccentPrimary)),
+                            modifier = GlanceModifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = GlanceModifier.width(10.dp))
+                    Text(
+                        text = "Semua task selesai. Ketuk untuk tambah task.",
+                        style = TextStyle(
+                            color = ColorProvider(StashColors.TextSecondaryOnAmbient),
+                            fontSize = 12.sp
+                        )
                     )
-                )
+                }
             }
         } else {
             Column(modifier = GlanceModifier.fillMaxWidth()) {
