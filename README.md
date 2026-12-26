@@ -1,6 +1,19 @@
-# Stash
+<p align="center">
+  <img src="Documents/assets/stash-logo.svg" alt="Stash Logo" width="88" height="88" />
+</p>
 
-> **Your offline-first personal vault for notes, media, and tasks — built to replace messy self-chats.**
+<h1 align="center">Stash</h1>
+
+<p align="center">
+  <strong>Your offline-first personal vault for notes, media, and tasks — built to replace messy self-chats.</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-2563EB?style=flat-square" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/Kotlin-2.2.10-1D4ED8?style=flat-square" alt="Kotlin 2.2.10" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-2026.02.01-3B82F6?style=flat-square" alt="Jetpack Compose" />
+  <img src="https://img.shields.io/badge/Room-2.8.5%20(v3)-0F172A?style=flat-square" alt="Room v3" />
+</p>
 
 **Stash** is a native Android productivity app designed for fast, zero-friction capture. It pairs a **Porcelain Light** & **Dark Slate** glassmorphism UI with **Electric Cobalt** accents, a Room SQLite database (v3), multi-media capture (camera, gallery, audio, file manager), task deadlines with H-1 reminders, a completed history timeline, and a reactive **Jetpack Glance** home screen widget.
 
