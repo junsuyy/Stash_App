@@ -175,6 +175,16 @@ class MainActivity : ComponentActivity() {
                         QuickCaptureSheet(
                             categories = categories,
                             createAudioFile = repository::createAudioOutputFile,
+                            onCreateCategory = { name, colorHex, onResult ->
+                                container.appScope.launch {
+                                    val result = runCatching {
+                                        repository.addCategory(name, colorHex)
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        onResult(result)
+                                    }
+                                }
+                            },
                             onDismiss = { showQuickCapture = false },
                             onSave = { type, title, content, mediaUri, audioPath, categoryId, subTasks, onResult ->
                                 container.appScope.launch {

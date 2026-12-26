@@ -5,7 +5,10 @@ import com.stash.app.data.local.NoteEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.dao.CompletedTaskStamp
 import com.stash.app.data.repository.StashRepository
+import com.stash.app.ui.components.argbLongToHexLabel
+import com.stash.app.ui.components.argbLongToHsvTriple
 import com.stash.app.ui.components.heatmapLevelForCount
+import com.stash.app.ui.components.hsvToArgbLong
 import com.stash.app.worker.OverdueCheckWorker
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -145,5 +148,18 @@ class DataLayerLogicTest {
         )
         assertEquals(emptyList<Long>(), pendingAfterUncheck.map { it.note.id })
         assertEquals(listOf(2L), completedAfterUncheck.map { it.note.id })
+    }
+
+    @Test
+    fun categoryCustomColorHsvRoundTripsWithinChannelPrecision() {
+        assertEquals("#2563EB", argbLongToHexLabel(0xFF2563EBL))
+
+        val hex = hsvToArgbLong(hue = 210f, saturation = 0.8f, value = 0.9f)
+        assertEquals(0xFFL, (hex ushr 24) and 0xFFL)
+
+        val (hue, sat, value) = argbLongToHsvTriple(hex)
+        assertEquals(210f, hue, 1.5f)
+        assertEquals(0.8f, sat, 0.02f)
+        assertEquals(0.9f, value, 0.02f)
     }
 }

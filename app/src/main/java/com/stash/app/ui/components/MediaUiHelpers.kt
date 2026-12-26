@@ -38,8 +38,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -47,6 +49,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,8 +70,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -593,19 +601,66 @@ val CATEGORY_COLOR_SWATCHES = listOf(
     0xFF0F172AL
 )
 
+fun argbLongToHexLabel(colorHex: Long): String =
+    String.format(Locale.US, "#%06X", colorHex and 0xFFFFFFL)
+
+fun hsvToArgbLong(hue: Float, saturation: Float = 0.78f, value: Float = 0.85f): Long {
+    val color = Color.hsv(
+        hue = hue.coerceIn(0f, 360f),
+        saturation = saturation.coerceIn(0f, 1f),
+        value = value.coerceIn(0f, 1f)
+    )
+    return color.toArgb().toLong() and 0xFFFFFFFFL
+}
+
+fun argbLongToHsvTriple(colorHex: Long): Triple<Float, Float, Float> {
+    val r = ((colorHex shr 16) and 0xFF) / 255f
+    val g = ((colorHex shr 8) and 0xFF) / 255f
+    val b = (colorHex and 0xFF) / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val hue = when {
+        delta < 1e-5f -> 0f
+        max == r -> 60f * (((g - b) / delta) % 6f)
+        max == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }.let { if (it < 0f) it + 360f else it }
+    val saturation = if (max < 1e-5f) 0f else delta / max
+    return Triple(hue, saturation, max)
+}
+
+private val HUE_SPECTRUM_COLORS = listOf(
+    Color(0xFFFF0000),
+    Color(0xFFFFFF00),
+    Color(0xFF00FF00),
+    Color(0xFF00FFFF),
+    Color(0xFF0000FF),
+    Color(0xFFFF00FF),
+    Color(0xFFFF0000)
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoryEditorDialog(
     dialogTitle: String,
     initialName: String = "",
     initialColorHex: Long = CATEGORY_COLOR_SWATCHES.first(),
+    isSubmitting: Boolean = false,
+    errorMessage: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (String, Long) -> Unit
 ) {
     var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
     var selectedColor by rememberSaveable(initialColorHex) { mutableLongStateOf(initialColorHex) }
+    val initialHsv = remember(initialColorHex) { argbLongToHsvTriple(initialColorHex) }
+    var hue by rememberSaveable(initialColorHex) { mutableFloatStateOf(initialHsv.first) }
+    var brightness by rememberSaveable(initialColorHex) { mutableFloatStateOf(initialHsv.third.coerceIn(0.25f, 0.95f)) }
+    val activeSaturation = argbLongToHsvTriple(selectedColor).second.let { if (it < 0.05f) 0.72f else it }
+    val previewShape = RoundedCornerShape(StashRadii.Chip)
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         containerColor = StashColors.SurfaceSolid,
         title = {
             Text(
@@ -615,7 +670,10 @@ fun CategoryEditorDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -630,61 +688,205 @@ fun CategoryEditorDialog(
                     placeholder = { Text("Contoh: Freelance", style = StashTextStyles.BodyText) }
                 )
 
-                Text(
-                    text = "Warna badge",
-                    style = StashTextStyles.LabelMuted,
-                    color = StashColors.TextSecondaryOnAmbient
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Warna badge",
+                        style = StashTextStyles.LabelMuted,
+                        color = StashColors.TextSecondaryOnAmbient
+                    )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CATEGORY_COLOR_SWATCHES.forEach { hex ->
-                        val active = selectedColor == hex
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(previewShape)
+                            .background(StashColors.SurfaceMuted, previewShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(10.dp)
                                 .clip(CircleShape)
-                                .background(Color(hex), CircleShape)
-                                .border(
-                                    BorderStroke(
-                                        if (active) 3.dp else 1.dp,
-                                        if (active) StashColors.TextPrimary else StashColors.BorderSubtle
-                                    ),
-                                    CircleShape
-                                )
-                                .clickable(role = Role.RadioButton) { selectedColor = hex }
-                                .semantics { contentDescription = "Pilih warna ${hex.toString(16)}" },
+                                .background(Color(selectedColor))
+                        )
+                        Text(
+                            text = name.trim().ifEmpty { "Preview" },
+                            style = StashTextStyles.MonoMeta,
+                            color = StashColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    CATEGORY_COLOR_SWATCHES.forEach { hex ->
+                        val active = selectedColor == hex
+                        val swatchColor = Color(hex)
+                        val checkTint = if (swatchColor.luminance() > 0.35f) {
+                            StashColors.TextPrimary
+                        } else {
+                            Color.White
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.RadioButton) {
+                                    selectedColor = hex
+                                    val (h, _, v) = argbLongToHsvTriple(hex)
+                                    hue = h
+                                    brightness = v.coerceIn(0.25f, 0.95f)
+                                }
+                                .semantics {
+                                    contentDescription = "Pilih warna ${argbLongToHexLabel(hex)}"
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (active) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_check_rounded),
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor, CircleShape)
+                                    .border(
+                                        BorderStroke(
+                                            if (active) 2.5.dp else 1.dp,
+                                            if (active) StashColors.TextPrimary else StashColors.BorderSubtle
+                                        ),
+                                        CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (active) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_check_rounded),
+                                        contentDescription = null,
+                                        tint = checkTint,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Warna custom",
+                            style = StashTextStyles.LabelMuted,
+                            color = StashColors.TextSecondaryOnAmbient
+                        )
+                        Text(
+                            text = argbLongToHexLabel(selectedColor),
+                            style = StashTextStyles.MonoMeta,
+                            color = StashColors.TextSecondaryOnAmbient
+                        )
+                    }
+
+                    GradientColorSlider(
+                        value = hue,
+                        valueRange = 0f..360f,
+                        gradientColors = HUE_SPECTRUM_COLORS,
+                        description = "Pilih hue warna custom",
+                        onValueChange = { nextHue ->
+                            hue = nextHue
+                            selectedColor = hsvToArgbLong(hue, activeSaturation, brightness)
+                        }
+                    )
+
+                    val darkTone = Color(hsvToArgbLong(hue, activeSaturation, 0.25f))
+                    val brightTone = Color(hsvToArgbLong(hue, activeSaturation, 0.95f))
+                    GradientColorSlider(
+                        value = brightness,
+                        valueRange = 0.25f..0.95f,
+                        gradientColors = listOf(darkTone, brightTone),
+                        description = "Pilih kecerahan warna custom",
+                        onValueChange = { nextBrightness ->
+                            brightness = nextBrightness
+                            selectedColor = hsvToArgbLong(hue, activeSaturation, brightness)
+                        }
+                    )
+                }
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage,
+                        style = StashTextStyles.BodyText,
+                        color = StashColors.StatusOverdueText
+                    )
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !isSubmitting, onClick = onDismiss) {
                 Text("Batal", color = StashColors.TextPrimary)
             }
         },
         confirmButton = {
+            val canConfirm = name.isNotBlank() && !isSubmitting
             TextButton(
-                enabled = name.isNotBlank(),
+                enabled = canConfirm,
                 onClick = { onConfirm(name.trim(), selectedColor) }
             ) {
                 Text(
-                    text = "Simpan",
-                    color = if (name.isNotBlank()) StashColors.AccentPrimary else StashColors.TextSecondaryOnAmbient
+                    text = if (isSubmitting) "Menyimpan..." else "Simpan",
+                    color = if (canConfirm) StashColors.AccentPrimary else StashColors.TextSecondaryOnAmbient
                 )
             }
         }
     )
+}
+
+@Composable
+private fun GradientColorSlider(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    gradientColors: List<Color>,
+    description: String,
+    onValueChange: (Float) -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp)
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Brush.horizontalGradient(gradientColors))
+                .border(BorderStroke(0.5.dp, StashColors.BorderSubtle), RoundedCornerShape(5.dp))
+        )
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = description },
+            colors = SliderDefaults.colors(
+                thumbColor = StashColors.TextPrimary,
+                activeTrackColor = Color.Transparent,
+                inactiveTrackColor = Color.Transparent
+            )
+        )
+    }
 }
 
 @Composable

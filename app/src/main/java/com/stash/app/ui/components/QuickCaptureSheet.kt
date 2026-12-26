@@ -85,6 +85,11 @@ private enum class CaptureMode(val label: String) {
 fun QuickCaptureSheet(
     categories: List<CategoryEntity>,
     createAudioFile: () -> File,
+    onCreateCategory: (
+        name: String,
+        colorHex: Long,
+        onResult: (Result<Long>) -> Unit
+    ) -> Unit,
     onDismiss: () -> Unit,
     onSave: (
         type: ItemType,
@@ -117,6 +122,9 @@ fun QuickCaptureSheet(
     var captureError by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     var savedSuccessfully by remember { mutableStateOf(false) }
+    var showNewCategoryDialog by remember { mutableStateOf(false) }
+    var isCreatingCategory by remember { mutableStateOf(false) }
+    var categoryDialogError by remember { mutableStateOf<String?>(null) }
 
     fun appendSubTask() {
         val trimmed = subTaskDraft.trim()
@@ -353,7 +361,7 @@ fun QuickCaptureSheet(
                 }
             )
 
-            if (mode == CaptureMode.TASK && categories.isNotEmpty()) {
+            if (mode == CaptureMode.TASK) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = "Kategori",
@@ -370,7 +378,7 @@ fun QuickCaptureSheet(
                         val chipShape = RoundedCornerShape(StashRadii.Chip)
                         Row(
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
+                                .defaultMinSize(minHeight = 44.dp)
                                 .clip(chipShape)
                                 .background(
                                     if (selected) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
@@ -386,7 +394,7 @@ fun QuickCaptureSheet(
                                 .clickable(role = Role.Checkbox) {
                                     selectedCategoryId = if (selected) null else category.id
                                 }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -402,6 +410,37 @@ fun QuickCaptureSheet(
                                 color = if (selected) StashColors.AccentPrimary else StashColors.TextPrimary
                             )
                         }
+                    }
+
+                    val newCategoryShape = RoundedCornerShape(StashRadii.Chip)
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .clip(newCategoryShape)
+                            .background(StashColors.SurfaceMuted, newCategoryShape)
+                            .border(
+                                BorderStroke(1.dp, StashColors.AccentPrimary.copy(alpha = 0.45f)),
+                                newCategoryShape
+                            )
+                            .clickable(role = Role.Button) {
+                                categoryDialogError = null
+                                showNewCategoryDialog = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_plus_rounded),
+                            contentDescription = null,
+                            tint = StashColors.AccentPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Kategori Baru",
+                            style = StashTextStyles.LabelMuted,
+                            color = StashColors.AccentPrimary
+                        )
                     }
                 }
 
@@ -624,6 +663,38 @@ fun QuickCaptureSheet(
                 )
             }
         }
+    }
+
+    if (showNewCategoryDialog) {
+        CategoryEditorDialog(
+            dialogTitle = "Kategori Baru",
+            isSubmitting = isCreatingCategory,
+            errorMessage = categoryDialogError,
+            onDismiss = {
+                showNewCategoryDialog = false
+                categoryDialogError = null
+            },
+            onConfirm = { name, colorHex ->
+                isCreatingCategory = true
+                categoryDialogError = null
+                onCreateCategory(name, colorHex) { result ->
+                    isCreatingCategory = false
+                    val newCategoryId = result.getOrNull()
+                    when {
+                        result.isFailure -> {
+                            categoryDialogError = "Gagal menyimpan kategori."
+                        }
+                        newCategoryId != null && newCategoryId > 0L -> {
+                            selectedCategoryId = newCategoryId
+                            showNewCategoryDialog = false
+                        }
+                        else -> {
+                            categoryDialogError = "Nama kategori sudah digunakan."
+                        }
+                    }
+                }
+            }
+        )
     }
 }
 
