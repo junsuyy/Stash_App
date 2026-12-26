@@ -21,6 +21,7 @@ class AppContainer(context: Context) {
 
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val openNotesOnShareSignal: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val openTaskCaptureSignal: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     val database: AppDatabase by lazy { AppDatabase.getInstance(appContext) }
     val mediaStorageHelper: MediaStorageHelper by lazy { MediaStorageHelper(appContext) }

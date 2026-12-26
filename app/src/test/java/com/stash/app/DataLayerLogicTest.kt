@@ -2,6 +2,7 @@ package com.stash.app
 
 import com.stash.app.data.local.ItemType
 import com.stash.app.data.local.NoteEntity
+import com.stash.app.data.local.NoteMediaEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.dao.CompletedTaskStamp
 import com.stash.app.data.prefs.AppLanguage
@@ -180,5 +181,35 @@ class DataLayerLogicTest {
         assertEquals("Tasks", stringsFor(AppLanguage.EN).tasksTitle)
         assertEquals("Tugas", stringsFor(AppLanguage.ID).tasksTitle)
         assertEquals(StashLightPalette.heatmapLevels.size, StashDarkPalette.heatmapLevels.size)
+    }
+
+    @Test
+    fun orderedMediaItemsSortsMultiMediaAndFallsBackToLegacyFields() {
+        val multi = NoteWithDetails(
+            note = NoteEntity(id = 1L, type = ItemType.IMAGE),
+            category = null,
+            subTasks = emptyList(),
+            mediaItems = listOf(
+                NoteMediaEntity(id = 2L, noteId = 1L, type = ItemType.AUDIO, filePath = "/a.m4a", sortOrder = 2),
+                NoteMediaEntity(id = 1L, noteId = 1L, type = ItemType.IMAGE, filePath = "/b.jpg", sortOrder = 0)
+            )
+        )
+        assertEquals(listOf("/b.jpg", "/a.m4a"), multi.orderedMediaItems().map { it.filePath })
+
+        val legacy = NoteWithDetails(
+            note = NoteEntity(
+                id = 2L,
+                type = ItemType.VIDEO,
+                mediaPath = "/legacy.mp4",
+                audioPath = "/legacy.m4a"
+            ),
+            category = null,
+            subTasks = emptyList()
+        )
+        assertEquals(
+            listOf(ItemType.VIDEO to "/legacy.mp4", ItemType.AUDIO to "/legacy.m4a"),
+            legacy.orderedMediaItems().map { it.type to it.filePath }
+        )
+        assertEquals(5, StashRepository.MAX_MEDIA_ATTACHMENTS)
     }
 }

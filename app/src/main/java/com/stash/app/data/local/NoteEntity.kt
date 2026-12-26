@@ -40,6 +40,27 @@ data class NoteEntity(
     val overdueNotified: Boolean = false
 )
 
+@Entity(
+    tableName = "note_media",
+    foreignKeys = [
+        ForeignKey(
+            entity = NoteEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["noteId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["noteId"])]
+)
+data class NoteMediaEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val noteId: Long,
+    val type: ItemType,
+    val filePath: String,
+    val sortOrder: Int = 0
+)
+
 data class NoteWithDetails(
     @Embedded
     val note: NoteEntity,
@@ -52,5 +73,23 @@ data class NoteWithDetails(
         parentColumn = "id",
         entityColumn = "noteId"
     )
-    val subTasks: List<SubTaskEntity>
-)
+    val subTasks: List<SubTaskEntity>,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "noteId"
+    )
+    val mediaItems: List<NoteMediaEntity> = emptyList()
+) {
+    fun orderedMediaItems(): List<NoteMediaEntity> {
+        if (mediaItems.isNotEmpty()) return mediaItems.sortedBy { it.sortOrder }
+        return buildList {
+            note.mediaPath?.let { path ->
+                val visualType = if (note.type == ItemType.VIDEO) ItemType.VIDEO else ItemType.IMAGE
+                add(NoteMediaEntity(noteId = note.id, type = visualType, filePath = path, sortOrder = 0))
+            }
+            note.audioPath?.let { path ->
+                add(NoteMediaEntity(noteId = note.id, type = ItemType.AUDIO, filePath = path, sortOrder = 1))
+            }
+        }
+    }
+}

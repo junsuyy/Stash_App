@@ -4,6 +4,7 @@ import android.net.Uri
 import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.ItemType
 import com.stash.app.data.local.NoteEntity
+import com.stash.app.data.local.NoteMediaEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.SubTaskEntity
 import com.stash.app.data.local.dao.BentoStats
@@ -31,6 +32,13 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+
+data class MediaDraft(
+    val type: ItemType,
+    val uri: Uri? = null,
+    val internalPath: String? = null,
+    val label: String = ""
+)
 
 class StashRepository(
     private val noteDao: NoteDao,
@@ -83,9 +91,6 @@ class StashRepository(
         return noteDao.observeItemsInRange(startMs, endMs)
     }
 
-    suspend fun getPendingTasksForWidget(limit: Int = 4): List<NoteWithDetails> =
-        noteDao.getPendingTasksOnce(limit)
-
     suspend fun getCompletedTimestampsSince(sinceMs: Long): List<Long> =
         noteDao.getCompletedTaskTimestampsOnce(sinceMs)
 
@@ -98,34 +103,67 @@ class StashRepository(
         content: String = "",
         mediaUri: Uri? = null,
         internalAudioPath: String? = null,
+        mediaDrafts: List<MediaDraft> = emptyList(),
         categoryId: Long? = null,
         subTaskTitles: List<String> = emptyList()
     ): Long {
-        val copiedMediaPath = if (type != ItemType.AUDIO) {
-            mediaUri?.let { mediaHelper.copyUriToInternalStorage(it) }
+        val rawDrafts = if (mediaDrafts.isNotEmpty()) {
+            mediaDrafts.take(MAX_MEDIA_ATTACHMENTS)
         } else {
-            null
+            buildList {
+                if (mediaUri != null && type != ItemType.AUDIO) {
+                    val visualType = if (type == ItemType.VIDEO) ItemType.VIDEO else ItemType.IMAGE
+                    add(MediaDraft(type = visualType, uri = mediaUri))
+                }
+                if (internalAudioPath != null) {
+                    add(MediaDraft(type = ItemType.AUDIO, internalPath = internalAudioPath))
+                } else if (mediaUri != null && type == ItemType.AUDIO) {
+                    add(MediaDraft(type = ItemType.AUDIO, uri = mediaUri))
+                }
+            }
         }
-        val resolvedAudioPath = internalAudioPath ?: if (type == ItemType.AUDIO) {
-            mediaUri?.let { mediaHelper.copyUriToInternalStorage(it, prefix = "voice", fallbackExt = "m4a") }
-        } else {
-            null
+
+        val resolvedPaths = rawDrafts.mapNotNull { draft ->
+            val path = when {
+                !draft.internalPath.isNullOrBlank() -> draft.internalPath
+                draft.uri != null && draft.type == ItemType.AUDIO -> {
+                    mediaHelper.copyUriToInternalStorage(draft.uri, prefix = "voice", fallbackExt = "m4a")
+                }
+                draft.uri != null -> mediaHelper.copyUriToInternalStorage(draft.uri)
+                else -> null
+            }
+            path?.let { draft.type to it }
         }
-        if (mediaUri != null && copiedMediaPath == null && resolvedAudioPath == null &&
-            title.isBlank() && content.isBlank()
-        ) {
+
+        if (rawDrafts.isNotEmpty() && resolvedPaths.isEmpty() && title.isBlank() && content.isBlank()) {
             throw IllegalStateException("Media file could not be copied to internal storage.")
         }
+
+        val firstVisualPath = resolvedPaths.firstOrNull { it.first == ItemType.IMAGE || it.first == ItemType.VIDEO }?.second
+        val firstAudioPath = resolvedPaths.firstOrNull { it.first == ItemType.AUDIO }?.second
+
         val noteId = noteDao.insertNote(
             NoteEntity(
                 type = type,
                 title = title.trim(),
                 content = content.trim(),
-                mediaPath = copiedMediaPath,
-                audioPath = resolvedAudioPath,
+                mediaPath = firstVisualPath,
+                audioPath = firstAudioPath,
                 categoryId = categoryId
             )
         )
+        if (resolvedPaths.isNotEmpty()) {
+            noteDao.insertNoteMedia(
+                resolvedPaths.mapIndexed { index, (mediaType, path) ->
+                    NoteMediaEntity(
+                        noteId = noteId,
+                        type = mediaType,
+                        filePath = path,
+                        sortOrder = index
+                    )
+                }
+            )
+        }
         val cleanSubTasks = subTaskTitles
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -158,9 +196,11 @@ class StashRepository(
 
     suspend fun deleteNote(noteId: Long) {
         val existing = noteDao.getNoteById(noteId)
+        val extraMediaPaths = noteDao.getMediaPathsForNote(noteId)
         noteDao.deleteNoteById(noteId)
         mediaHelper.deleteFileIfInternal(existing?.mediaPath)
         mediaHelper.deleteFileIfInternal(existing?.audioPath)
+        extraMediaPaths.forEach { mediaHelper.deleteFileIfInternal(it) }
         if (existing?.type == ItemType.TASK) {
             onTaskSettled(noteId)
             onTasksChanged()
@@ -234,6 +274,7 @@ class StashRepository(
     }
 
     companion object {
+        const val MAX_MEDIA_ATTACHMENTS: Int = 5
         const val OVERDUE_AGE_MS: Long = 7L * 24L * 60L * 60L * 1000L
         const val SNOOZE_DURATION_MS: Long = 3L * 24L * 60L * 60L * 1000L
         const val RECENT_COMPLETED_WINDOW_MS: Long = 24L * 60L * 60L * 1000L

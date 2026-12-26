@@ -13,12 +13,16 @@ class ToggleTaskAction : ActionCallback {
         parameters: ActionParameters
     ) {
         val taskId = parameters[TASK_ID_KEY] ?: return
+        val targetCompleted = parameters[TARGET_COMPLETED_KEY] ?: true
         val repository = (context.applicationContext as StashApp).container.repository
-        repository.toggleTaskCompleted(taskId, completed = true)
+        TasksWidget.bumpClock()
+        repository.toggleTaskCompleted(taskId, completed = targetCompleted)
+        runCatching { TasksWidget().update(context.applicationContext, glanceId) }
     }
 
     companion object {
         val TASK_ID_KEY = ActionParameters.Key<Long>("task_id")
+        val TARGET_COMPLETED_KEY = ActionParameters.Key<Boolean>("target_completed")
     }
 }
 
@@ -28,6 +32,8 @@ class RefreshWidgetAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters
     ) {
+        TasksWidget.bumpClock()
+        runCatching { TasksWidget().update(context.applicationContext, glanceId) }
         TasksWidget.refreshAll(context)
     }
 }

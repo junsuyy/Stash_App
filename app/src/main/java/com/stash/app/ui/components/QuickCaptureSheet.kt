@@ -8,10 +8,21 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +79,8 @@ import androidx.core.content.ContextCompat
 import com.stash.app.R
 import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.ItemType
+import com.stash.app.data.repository.MediaDraft
+import com.stash.app.data.repository.StashRepository
 import com.stash.app.ui.theme.StashColors
 import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
@@ -91,6 +104,7 @@ private enum class CaptureMode {
 @Composable
 fun QuickCaptureSheet(
     categories: List<CategoryEntity>,
+    initialIsTask: Boolean = false,
     createAudioFile: () -> File,
     onCreateCategory: (
         name: String,
@@ -102,8 +116,7 @@ fun QuickCaptureSheet(
         type: ItemType,
         title: String,
         content: String,
-        mediaUri: Uri?,
-        internalAudioPath: String?,
+        mediaDrafts: List<MediaDraft>,
         categoryId: Long?,
         subTaskTitles: List<String>,
         onResult: (Boolean) -> Unit
@@ -113,23 +126,24 @@ fun QuickCaptureSheet(
     val strings = StashCopy
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var mode by remember { mutableStateOf(CaptureMode.NOTE) }
+    var mode by remember(initialIsTask) {
+        mutableStateOf(if (initialIsTask) CaptureMode.TASK else CaptureMode.NOTE)
+    }
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
     var subTaskDraft by remember { mutableStateOf("") }
     val subTasks = remember { mutableStateListOf<String>() }
-
-    var pickedMediaUri by remember { mutableStateOf<Uri?>(null) }
-    var pickedMediaType by remember { mutableStateOf<ItemType?>(null) }
+    val mediaDrafts = remember { mutableStateListOf<MediaDraft>() }
 
     var isRecording by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
-    var recordedAudioFile by remember { mutableStateOf<File?>(null) }
+    var activeAudioFile by remember { mutableStateOf<File?>(null) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var captureError by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     var savedSuccessfully by remember { mutableStateOf(false) }
+    var nextMediaIndex by remember { mutableIntStateOf(1) }
     var showNewCategoryDialog by remember { mutableStateOf(false) }
     var isCreatingCategory by remember { mutableStateOf(false) }
     var categoryDialogError by remember { mutableStateOf<String?>(null) }
@@ -140,6 +154,20 @@ fun QuickCaptureSheet(
             subTasks.add(trimmed)
             subTaskDraft = ""
         }
+    }
+
+    fun appendPickedUris(uris: List<Uri>, type: ItemType) {
+        val slotsLeft = (StashRepository.MAX_MEDIA_ATTACHMENTS - mediaDrafts.size).coerceAtLeast(0)
+        if (slotsLeft == 0) {
+            captureError = strings.mediaLimitErr
+            return
+        }
+        val accepted = uris.take(slotsLeft)
+        val baseLabel = if (type == ItemType.VIDEO) strings.videoAttached else strings.photoAttached
+        accepted.forEach { uri ->
+            mediaDrafts.add(MediaDraft(type = type, uri = uri, label = "$baseLabel ${nextMediaIndex++}"))
+        }
+        captureError = if (uris.size > slotsLeft) strings.mediaLimitErr else null
     }
 
     fun stopAndReleaseRecorder(keepFile: Boolean) {
@@ -154,10 +182,21 @@ fun QuickCaptureSheet(
         recorder = null
         isRecording = false
 
-        val validFile = keepFile && stoppedOk && (recordedAudioFile?.length() ?: 0L) > 0L
-        if (!validFile) {
-            recordedAudioFile?.delete()
-            recordedAudioFile = null
+        val recordedFile = activeAudioFile
+        val validFile = keepFile && stoppedOk && recordedFile != null && recordedFile.length() > 0L
+        if (validFile && mediaDrafts.size < StashRepository.MAX_MEDIA_ATTACHMENTS) {
+            mediaDrafts.add(
+                MediaDraft(
+                    type = ItemType.AUDIO,
+                    internalPath = recordedFile.absolutePath,
+                    label = strings.voiceAttached(formatDuration(recordingSeconds))
+                )
+            )
+            activeAudioFile = null
+            recordingSeconds = 0
+        } else {
+            recordedFile?.delete()
+            activeAudioFile = null
             recordingSeconds = 0
             if (keepFile && !stoppedOk) {
                 captureError = strings.shortRecordingErr
@@ -166,8 +205,12 @@ fun QuickCaptureSheet(
     }
 
     fun startRecording() {
+        if (mediaDrafts.size >= StashRepository.MAX_MEDIA_ATTACHMENTS) {
+            captureError = strings.mediaLimitErr
+            return
+        }
         captureError = null
-        recordedAudioFile?.delete()
+        activeAudioFile?.delete()
         val targetFile = createAudioFile()
         val newRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
@@ -185,13 +228,13 @@ fun QuickCaptureSheet(
                 start()
             }
             recorder = newRecorder
-            recordedAudioFile = targetFile
+            activeAudioFile = targetFile
             recordingSeconds = 0
             isRecording = true
         }.onFailure {
             runCatching { newRecorder.release() }
             targetFile.delete()
-            recordedAudioFile = null
+            activeAudioFile = null
             isRecording = false
             captureError = strings.recorderStartErr
         }
@@ -206,28 +249,25 @@ fun QuickCaptureSheet(
 
     DisposableEffect(Unit) {
         onDispose {
-            stopAndReleaseRecorder(keepFile = savedSuccessfully)
+            stopAndReleaseRecorder(keepFile = false)
+            if (!savedSuccessfully && !isSaving) {
+                mediaDrafts.forEach { draft ->
+                    draft.internalPath?.let { File(it).delete() }
+                }
+            }
         }
     }
 
     val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            pickedMediaUri = uri
-            pickedMediaType = ItemType.IMAGE
-            captureError = null
-        }
+        contract = ActivityResultContracts.PickMultipleVisualMedia(StashRepository.MAX_MEDIA_ATTACHMENTS)
+    ) { uris ->
+        if (uris.isNotEmpty()) appendPickedUris(uris, ItemType.IMAGE)
     }
 
     val videoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            pickedMediaUri = uri
-            pickedMediaType = ItemType.VIDEO
-            captureError = null
-        }
+        contract = ActivityResultContracts.PickMultipleVisualMedia(StashRepository.MAX_MEDIA_ATTACHMENTS)
+    ) { uris ->
+        if (uris.isNotEmpty()) appendPickedUris(uris, ItemType.VIDEO)
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
@@ -240,28 +280,20 @@ fun QuickCaptureSheet(
         }
     }
 
+    val canAddMoreMedia = mediaDrafts.size < StashRepository.MAX_MEDIA_ATTACHMENTS
     val canSave = when (mode) {
         CaptureMode.TASK -> title.isNotBlank()
         CaptureMode.NOTE -> title.isNotBlank() ||
             content.isNotBlank() ||
-            pickedMediaUri != null ||
-            recordedAudioFile != null
+            mediaDrafts.isNotEmpty()
     } && !isRecording && !isSaving
-
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = StashColors.AccentPrimary,
-        unfocusedBorderColor = StashColors.BorderSubtle,
-        focusedContainerColor = StashColors.SurfaceMuted,
-        unfocusedContainerColor = StashColors.SurfaceMuted,
-        focusedTextColor = StashColors.TextPrimary,
-        unfocusedTextColor = StashColors.TextPrimary,
-        cursorColor = StashColors.AccentPrimary
-    )
 
     ModalBottomSheet(
         onDismissRequest = {
-            stopAndReleaseRecorder(keepFile = false)
-            onDismiss()
+            if (!isSaving) {
+                stopAndReleaseRecorder(keepFile = false)
+                onDismiss()
+            }
         },
         sheetState = sheetState,
         containerColor = StashColors.SurfaceSolid,
@@ -273,6 +305,7 @@ fun QuickCaptureSheet(
                 .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
+                .animateContentSize(animationSpec = tween(durationMillis = 200))
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
@@ -291,21 +324,22 @@ fun QuickCaptureSheet(
                     CaptureMode.entries.forEach { option ->
                         val active = mode == option
                         val chipShape = RoundedCornerShape(StashRadii.Chip)
+                        val chipBg by animateColorAsState(
+                            targetValue = if (active) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
+                            animationSpec = tween(150),
+                            label = "capture_mode_bg"
+                        )
+                        val chipBorder by animateColorAsState(
+                            targetValue = if (active) StashColors.AccentPrimary else StashColors.BorderSubtle,
+                            animationSpec = tween(150),
+                            label = "capture_mode_border"
+                        )
                         Box(
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 40.dp)
                                 .clip(chipShape)
-                                .background(
-                                    if (active) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
-                                    chipShape
-                                )
-                                .border(
-                                    BorderStroke(
-                                        1.dp,
-                                        if (active) StashColors.AccentPrimary else StashColors.BorderSubtle
-                                    ),
-                                    chipShape
-                                )
+                                .background(chipBg, chipShape)
+                                .border(BorderStroke(1.dp, chipBorder), chipShape)
                                 .clickable(role = Role.Tab) { mode = option }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
@@ -322,205 +356,175 @@ fun QuickCaptureSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            OutlinedTextField(
+            LabeledCaptureTextField(
+                label = if (mode == CaptureMode.TASK) strings.taskTitleLabel else strings.noteTitleLabel,
                 value = title,
                 onValueChange = { title = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(StashRadii.TaskCard),
-                colors = fieldColors,
-                label = {
-                    Text(
-                        text = if (mode == CaptureMode.TASK) strings.taskTitleLabel else strings.noteTitleLabel,
-                        style = StashTextStyles.LabelMuted
-                    )
-                },
-                placeholder = {
-                    Text(
-                        text = if (mode == CaptureMode.TASK) strings.taskTitleHint else strings.noteTitleHint,
-                        style = StashTextStyles.BodyText,
-                        color = StashColors.TextSecondaryOnAmbient
-                    )
-                }
+                placeholder = if (mode == CaptureMode.TASK) strings.taskTitleHint else strings.noteTitleHint,
+                singleLine = true
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedTextField(
+            LabeledCaptureTextField(
+                label = if (mode == CaptureMode.TASK) strings.extraNotesLabel else strings.noteContentLabel,
                 value = content,
                 onValueChange = { content = it },
-                modifier = Modifier.fillMaxWidth(),
+                placeholder = strings.captureContentHint,
                 minLines = if (mode == CaptureMode.NOTE) 3 else 2,
-                maxLines = 6,
-                shape = RoundedCornerShape(StashRadii.TaskCard),
-                colors = fieldColors,
-                label = {
-                    Text(
-                        text = if (mode == CaptureMode.TASK) strings.extraNotesLabel else strings.noteContentLabel,
-                        style = StashTextStyles.LabelMuted
-                    )
-                },
-                placeholder = {
-                    Text(
-                        text = strings.captureContentHint,
-                        style = StashTextStyles.BodyText,
-                        color = StashColors.TextSecondaryOnAmbient
-                    )
-                }
+                maxLines = 6
             )
 
-            if (mode == CaptureMode.TASK) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = strings.category,
-                    style = StashTextStyles.LabelMuted,
-                    color = StashColors.TextSecondaryOnAmbient
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    categories.forEach { category ->
-                        val selected = selectedCategoryId == category.id
-                        val chipShape = RoundedCornerShape(StashRadii.Chip)
+            AnimatedVisibility(
+                visible = mode == CaptureMode.TASK,
+                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(120))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = strings.category,
+                        style = StashTextStyles.LabelMuted,
+                        color = StashColors.TextSecondaryOnAmbient
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        categories.forEach { category ->
+                            val selected = selectedCategoryId == category.id
+                            val chipShape = RoundedCornerShape(StashRadii.Chip)
+                            Row(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 44.dp)
+                                    .clip(chipShape)
+                                    .background(
+                                        if (selected) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
+                                        chipShape
+                                    )
+                                    .border(
+                                        BorderStroke(
+                                            1.dp,
+                                            if (selected) StashColors.AccentPrimary else StashColors.BorderSubtle
+                                        ),
+                                        chipShape
+                                    )
+                                    .clickable(role = Role.Checkbox) {
+                                        selectedCategoryId = if (selected) null else category.id
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CategoryColorDot(color = Color(category.colorHex), sizeDp = 8.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = category.name,
+                                    style = StashTextStyles.LabelMuted,
+                                    color = if (selected) StashColors.AccentPrimary else StashColors.TextPrimary
+                                )
+                            }
+                        }
+
+                        val newCategoryShape = RoundedCornerShape(StashRadii.Chip)
                         Row(
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 44.dp)
-                                .clip(chipShape)
-                                .background(
-                                    if (selected) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
-                                    chipShape
-                                )
+                                .clip(newCategoryShape)
+                                .background(StashColors.SurfaceMuted, newCategoryShape)
                                 .border(
-                                    BorderStroke(
-                                        1.dp,
-                                        if (selected) StashColors.AccentPrimary else StashColors.BorderSubtle
-                                    ),
-                                    chipShape
+                                    BorderStroke(1.dp, StashColors.AccentPrimary.copy(alpha = 0.45f)),
+                                    newCategoryShape
                                 )
-                                .clickable(role = Role.Checkbox) {
-                                    selectedCategoryId = if (selected) null else category.id
+                                .clickable(role = Role.Button) {
+                                    categoryDialogError = null
+                                    showNewCategoryDialog = true
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CategoryColorDot(color = Color(category.colorHex), sizeDp = 8.dp)
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_plus_rounded),
+                                contentDescription = null,
+                                tint = StashColors.AccentPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = category.name,
+                                text = strings.newCategory,
                                 style = StashTextStyles.LabelMuted,
-                                color = if (selected) StashColors.AccentPrimary else StashColors.TextPrimary
+                                color = StashColors.AccentPrimary
                             )
                         }
                     }
 
-                    val newCategoryShape = RoundedCornerShape(StashRadii.Chip)
-                    Row(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 44.dp)
-                            .clip(newCategoryShape)
-                            .background(StashColors.SurfaceMuted, newCategoryShape)
-                            .border(
-                                BorderStroke(1.dp, StashColors.AccentPrimary.copy(alpha = 0.45f)),
-                                newCategoryShape
-                            )
-                            .clickable(role = Role.Button) {
-                                categoryDialogError = null
-                                showNewCategoryDialog = true
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_plus_rounded),
-                            contentDescription = null,
-                            tint = StashColors.AccentPrimary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.newCategory,
-                            style = StashTextStyles.LabelMuted,
-                            color = StashColors.AccentPrimary
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = strings.subTasksLabel,
-                    style = StashTextStyles.LabelMuted,
-                    color = StashColors.TextSecondaryOnAmbient
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = subTaskDraft,
-                        onValueChange = { subTaskDraft = it },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        shape = RoundedCornerShape(StashRadii.TaskCard),
-                        colors = fieldColors,
-                        placeholder = {
-                            Text(
-                                text = strings.addStepHint,
-                                style = StashTextStyles.BodyText,
-                                color = StashColors.TextSecondaryOnAmbient
-                            )
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { appendSubTask() })
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = strings.subTasksLabel,
+                        style = StashTextStyles.LabelMuted,
+                        color = StashColors.TextSecondaryOnAmbient
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
-                        onClick = ::appendSubTask,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(StashRadii.Chip))
-                            .background(StashColors.AccentSoftBg)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_plus_rounded),
-                            contentDescription = strings.addSubTaskA11y,
-                            tint = StashColors.AccentPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                subTasks.forEachIndexed { index, item ->
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(StashRadii.Chip))
-                            .background(StashColors.SurfaceMuted)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = item,
-                            style = StashTextStyles.BodyText,
-                            color = StashColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        CaptureSurfaceField(
+                            value = subTaskDraft,
+                            onValueChange = { subTaskDraft = it },
+                            placeholder = strings.addStepHint,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { appendSubTask() }),
                             modifier = Modifier.weight(1f)
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
                         IconButton(
-                            onClick = { subTasks.removeAt(index) },
-                            modifier = Modifier.size(40.dp)
+                            onClick = ::appendSubTask,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(StashRadii.Chip))
+                                .background(StashColors.AccentSoftBg)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_close_rounded),
-                                contentDescription = strings.deleteSubTaskA11y,
-                                tint = StashColors.TextSecondaryOnAmbient,
-                                modifier = Modifier.size(16.dp)
+                                painter = painterResource(id = R.drawable.ic_plus_rounded),
+                                contentDescription = strings.addSubTaskA11y,
+                                tint = StashColors.AccentPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
+                        }
+                    }
+
+                    subTasks.forEachIndexed { index, item ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(StashRadii.Chip))
+                                .background(StashColors.SurfaceMuted)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = item,
+                                style = StashTextStyles.BodyText,
+                                color = StashColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { subTasks.removeAt(index) },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_close_rounded),
+                                    contentDescription = strings.deleteSubTaskA11y,
+                                    tint = StashColors.TextSecondaryOnAmbient,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -535,7 +539,8 @@ fun QuickCaptureSheet(
                 MediaActionButton(
                     iconRes = R.drawable.ic_image_rounded,
                     label = strings.mediaPhoto,
-                    active = pickedMediaType == ItemType.IMAGE,
+                    active = mediaDrafts.any { it.type == ItemType.IMAGE },
+                    enabled = canAddMoreMedia && !isRecording,
                     onClick = {
                         photoPicker.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -546,7 +551,8 @@ fun QuickCaptureSheet(
                 MediaActionButton(
                     iconRes = R.drawable.ic_video_rounded,
                     label = strings.mediaVideo,
-                    active = pickedMediaType == ItemType.VIDEO,
+                    active = mediaDrafts.any { it.type == ItemType.VIDEO },
+                    enabled = canAddMoreMedia && !isRecording,
                     onClick = {
                         videoPicker.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
@@ -557,8 +563,9 @@ fun QuickCaptureSheet(
                 MediaActionButton(
                     iconRes = R.drawable.ic_mic_rounded,
                     label = if (isRecording) formatDuration(recordingSeconds) else strings.mediaVoice,
-                    active = isRecording || recordedAudioFile != null,
+                    active = isRecording || mediaDrafts.any { it.type == ItemType.AUDIO },
                     isAlert = isRecording,
+                    enabled = isRecording || canAddMoreMedia,
                     onClick = {
                         if (isRecording) {
                             stopAndReleaseRecorder(keepFile = true)
@@ -578,28 +585,25 @@ fun QuickCaptureSheet(
                 )
             }
 
-            if (pickedMediaUri != null || recordedAudioFile != null) {
+            if (mediaDrafts.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = strings.attachmentsCount(mediaDrafts.size, StashRepository.MAX_MEDIA_ATTACHMENTS),
+                    style = StashTextStyles.MonoMeta,
+                    color = StashColors.TextSecondaryOnAmbient
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (pickedMediaUri != null) {
+                    mediaDrafts.forEachIndexed { index, draft ->
                         AttachmentChip(
-                            label = if (pickedMediaType == ItemType.VIDEO) strings.videoAttached else strings.photoAttached,
+                            label = draft.label.ifBlank { draft.type.name },
                             onRemove = {
-                                pickedMediaUri = null
-                                pickedMediaType = null
-                            }
-                        )
-                    }
-                    if (recordedAudioFile != null && !isRecording) {
-                        AttachmentChip(
-                            label = strings.voiceAttached(formatDuration(recordingSeconds)),
-                            onRemove = {
-                                recordedAudioFile?.delete()
-                                recordedAudioFile = null
-                                recordingSeconds = 0
+                                val removed = mediaDrafts.removeAt(index)
+                                removed.internalPath?.let { File(it).delete() }
+                                captureError = null
                             }
                         )
                     }
@@ -621,8 +625,9 @@ fun QuickCaptureSheet(
                 onClick = {
                     val resolvedType = when {
                         mode == CaptureMode.TASK -> ItemType.TASK
-                        pickedMediaType != null -> pickedMediaType!!
-                        recordedAudioFile != null -> ItemType.AUDIO
+                        mediaDrafts.any { it.type == ItemType.VIDEO } -> ItemType.VIDEO
+                        mediaDrafts.any { it.type == ItemType.IMAGE } -> ItemType.IMAGE
+                        mediaDrafts.any { it.type == ItemType.AUDIO } -> ItemType.AUDIO
                         else -> ItemType.TEXT
                     }
                     isSaving = true
@@ -631,8 +636,7 @@ fun QuickCaptureSheet(
                         resolvedType,
                         title,
                         content,
-                        pickedMediaUri,
-                        recordedAudioFile?.absolutePath,
+                        mediaDrafts.toList(),
                         if (mode == CaptureMode.TASK) selectedCategoryId else null,
                         if (mode == CaptureMode.TASK) subTasks.toList() else emptyList()
                     ) { success ->
@@ -656,14 +660,19 @@ fun QuickCaptureSheet(
                     disabledContentColor = StashColors.TextSecondaryOnAmbient
                 )
             ) {
-                Text(
-                    text = when {
+                AnimatedContent(
+                    targetState = when {
                         isSaving -> strings.saving
                         mode == CaptureMode.TASK -> strings.saveTaskCta
                         else -> strings.saveNoteCta
                     },
-                    style = StashTextStyles.TaskTitle
-                )
+                    label = "save_cta_label"
+                ) { buttonLabel ->
+                    Text(
+                        text = buttonLabel,
+                        style = StashTextStyles.TaskTitle
+                    )
+                }
             }
         }
     }
@@ -708,6 +717,7 @@ private fun MediaActionButton(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     isAlert: Boolean = false
 ) {
     val shape = RoundedCornerShape(StashRadii.Chip)
@@ -717,6 +727,7 @@ private fun MediaActionButton(
         else -> StashColors.SurfaceMuted
     }
     val fg = when {
+        !enabled -> StashColors.TextSecondaryOnAmbient
         isAlert -> StashColors.StatusOverdueText
         active -> StashColors.AccentPrimary
         else -> StashColors.TextPrimary
@@ -727,8 +738,8 @@ private fun MediaActionButton(
             .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
             .background(bg, shape)
-            .border(BorderStroke(1.dp, if (active) fg else StashColors.BorderSubtle), shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .border(BorderStroke(1.dp, if (active && enabled) fg else StashColors.BorderSubtle), shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .padding(horizontal = 10.dp),
         horizontalArrangement = Arrangement.Center,
@@ -787,4 +798,88 @@ private fun formatDuration(totalSeconds: Int): String {
     val mins = totalSeconds / 60
     val secs = totalSeconds % 60
     return String.format(Locale.US, "%02d:%02d", mins, secs)
+}
+
+@Composable
+private fun LabeledCaptureTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = false,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else 6
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = StashTextStyles.LabelMuted,
+            color = StashColors.TextSecondaryOnAmbient
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        CaptureSurfaceField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines
+        )
+    }
+}
+
+@Composable
+private fun CaptureSurfaceField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = false,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else 6,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val borderColor by animateColorAsState(
+        targetValue = if (isFocused) StashColors.AccentPrimary else StashColors.BorderSubtle,
+        animationSpec = tween(durationMillis = 150),
+        label = "capture_field_border"
+    )
+    val shape = RoundedCornerShape(StashRadii.TaskCard)
+
+    // External static labels above borderless OutlinedTextField prevent floating label notches over SurfaceMuted.
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(BorderStroke(1.dp, borderColor), shape),
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
+        shape = shape,
+        interactionSource = interactionSource,
+        textStyle = StashTextStyles.BodyText,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Color.Transparent,
+            unfocusedBorderColor = Color.Transparent,
+            focusedContainerColor = StashColors.SurfaceMuted,
+            unfocusedContainerColor = StashColors.SurfaceMuted,
+            focusedTextColor = StashColors.TextPrimary,
+            unfocusedTextColor = StashColors.TextPrimary,
+            cursorColor = StashColors.AccentPrimary
+        ),
+        placeholder = {
+            Text(
+                text = placeholder,
+                style = StashTextStyles.BodyText,
+                color = StashColors.TextSecondaryOnAmbient
+            )
+        },
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions
+    )
 }

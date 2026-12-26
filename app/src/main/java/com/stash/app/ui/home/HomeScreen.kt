@@ -22,10 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -92,107 +91,111 @@ fun HomeScreen(
     var showOverdueDialog by remember { mutableStateOf(false) }
     val strings = StashCopy
 
-    Column(
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
-            .padding(top = 12.dp)
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(top = 12.dp)
     ) {
-        HomeHeader(
-            userName = uiState.userName,
-            avatarPath = uiState.avatarPath,
-            hasOverdueAlert = uiState.bento.overdueTasksCount > 0,
-            onSearchClick = { showSearchDialog = true },
-            onBellClick = { showOverdueDialog = true },
-            onAvatarClick = { onNavigateTab(StashTab.PROFILE) }
-        )
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                BentoStatCard(
-                    iconRes = R.drawable.ic_note_rounded,
-                    label = strings.bentoNotes,
-                    countText = uiState.bento.notesCount.toString(),
-                    metaText = strings.bentoSaved,
-                    iconTint = StashColors.AccentPrimary,
-                    iconBadgeColor = StashColors.AccentSoftBg,
-                    onClick = { onNavigateTab(StashTab.NOTES) },
-                    modifier = Modifier.weight(1f)
-                )
-                BentoStatCard(
-                    iconRes = R.drawable.ic_check_square_rounded,
-                    label = strings.bentoActiveTasks,
-                    countText = uiState.bento.activeTasksCount.toString(),
-                    metaText = strings.bentoPending,
-                    iconTint = StashColors.TextPrimary,
-                    iconBadgeColor = StashColors.SurfaceMuted,
-                    onClick = { onNavigateTab(StashTab.TASKS) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val hasOverdue = uiState.bento.overdueTasksCount > 0
-                BentoStatCard(
-                    iconRes = R.drawable.ic_hourglass_rounded,
-                    label = strings.bentoOverdue,
-                    countText = uiState.bento.overdueTasksCount.toString(),
-                    metaText = strings.bentoUrgent,
-                    iconTint = StashColors.StatusOverdue,
-                    iconBadgeColor = StashColors.StatusOverdueSoftBg,
-                    countColor = if (hasOverdue) StashColors.StatusOverdueText else StashColors.TextPrimary,
-                    metaColor = if (hasOverdue) StashColors.StatusOverdueText else StashColors.TextSecondaryOnAmbient,
-                    onClick = { showOverdueDialog = true },
-                    modifier = Modifier.weight(1f)
-                )
-                BentoStatCard(
-                    iconRes = R.drawable.ic_check_circle_rounded,
-                    label = strings.bentoCompleted,
-                    countText = uiState.bento.completedTasksCount.toString(),
-                    metaText = strings.bentoOutOf(uiState.bento.totalTasksCount),
-                    iconTint = StashColors.AccentPrimary,
-                    iconBadgeColor = StashColors.AccentSoftBg,
-                    onClick = { onNavigateTab(StashTab.TASKS) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+        item(key = "home_header") {
+            HomeHeader(
+                userName = uiState.userName,
+                avatarPath = uiState.avatarPath,
+                hasOverdueAlert = uiState.bento.overdueTasksCount > 0,
+                onSearchClick = { showSearchDialog = true },
+                onBellClick = { showOverdueDialog = true },
+                onAvatarClick = { onNavigateTab(StashTab.PROFILE) }
+            )
+            Spacer(modifier = Modifier.height(18.dp))
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        item(key = "home_bento") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BentoStatCard(
+                        iconRes = R.drawable.ic_note_rounded,
+                        label = strings.bentoNotes,
+                        countText = uiState.bento.notesCount.toString(),
+                        metaText = strings.bentoSaved,
+                        iconTint = StashColors.AccentPrimary,
+                        iconBadgeColor = StashColors.AccentSoftBg,
+                        onClick = { onNavigateTab(StashTab.NOTES) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    BentoStatCard(
+                        iconRes = R.drawable.ic_check_square_rounded,
+                        label = strings.bentoActiveTasks,
+                        countText = uiState.bento.activeTasksCount.toString(),
+                        metaText = strings.bentoPending,
+                        iconTint = StashColors.TextPrimary,
+                        iconBadgeColor = StashColors.SurfaceMuted,
+                        onClick = { onNavigateTab(StashTab.TASKS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
-        CobaltHeatmapStrip(
-            dailyCounts = uiState.dailyCounts,
-            streakDays = uiState.streakDays,
-            daysCount = 14,
-            onDayClick = onSelectHeatmapDate,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-        )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val hasOverdue = uiState.bento.overdueTasksCount > 0
+                    BentoStatCard(
+                        iconRes = R.drawable.ic_hourglass_rounded,
+                        label = strings.bentoOverdue,
+                        countText = uiState.bento.overdueTasksCount.toString(),
+                        metaText = strings.bentoUrgent,
+                        iconTint = StashColors.StatusOverdue,
+                        iconBadgeColor = StashColors.StatusOverdueSoftBg,
+                        countColor = if (hasOverdue) StashColors.StatusOverdueText else StashColors.TextPrimary,
+                        metaColor = if (hasOverdue) StashColors.StatusOverdueText else StashColors.TextSecondaryOnAmbient,
+                        onClick = { showOverdueDialog = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    BentoStatCard(
+                        iconRes = R.drawable.ic_check_circle_rounded,
+                        label = strings.bentoCompleted,
+                        countText = uiState.bento.completedTasksCount.toString(),
+                        metaText = strings.bentoOutOf(uiState.bento.totalTasksCount),
+                        iconTint = StashColors.AccentPrimary,
+                        iconBadgeColor = StashColors.AccentSoftBg,
+                        onClick = { onNavigateTab(StashTab.TASKS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        item(key = "home_heatmap") {
+            CobaltHeatmapStrip(
+                dailyCounts = uiState.dailyCounts,
+                streakDays = uiState.streakDays,
+                daysCount = 14,
+                onDayClick = onSelectHeatmapDate,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+        }
 
-        PriorityTasksSheet(
-            uiState = uiState,
-            onToggleTask = onToggleTask,
-            onSeeAllTasks = { onNavigateTab(StashTab.TASKS) },
-            onOpenQuickCapture = onOpenQuickCapture,
-            onClearError = onClearError
-        )
+        item(key = "home_priority_sheet") {
+            PriorityTasksSheet(
+                uiState = uiState,
+                onToggleTask = onToggleTask,
+                onSeeAllTasks = { onNavigateTab(StashTab.TASKS) },
+                onOpenQuickCapture = onOpenQuickCapture,
+                onClearError = onClearError
+            )
+        }
     }
 
     if (showSearchDialog) {
@@ -462,7 +465,7 @@ private fun PriorityTasksSheet(
 
                 uiState.priorityTasks.isEmpty() && uiState.recentCompletedTasks.isEmpty() -> {
                     EmptyStatePanel(
-                        iconRes = R.drawable.ic_check_circle_rounded,
+                        iconRes = R.drawable.ic_task_done_rounded,
                         title = strings.noActiveTasksTitle,
                         subtitle = strings.noActiveTasksSubtitle,
                         containerColor = StashColors.SurfaceMuted,
@@ -478,7 +481,7 @@ private fun PriorityTasksSheet(
                     ) {
                         if (uiState.priorityTasks.isEmpty()) {
                             EmptyStatePanel(
-                                iconRes = R.drawable.ic_check_circle_rounded,
+                                iconRes = R.drawable.ic_task_done_rounded,
                                 title = strings.allActiveDone,
                                 containerColor = StashColors.SurfaceMuted
                             )

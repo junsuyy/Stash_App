@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -434,10 +435,9 @@ fun ProfileScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = strings.appearanceSectionTitle,
-                        style = StashTextStyles.TaskTitle,
-                        color = StashColors.TextPrimary
+                    SettingsSectionHeader(
+                        iconRes = R.drawable.ic_palette_rounded,
+                        title = strings.appearanceSectionTitle
                     )
 
                     Text(
@@ -500,10 +500,9 @@ fun ProfileScreen(
                 border = BorderStroke(1.dp, StashColors.BorderSubtle)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = strings.notificationsTitle,
-                        style = StashTextStyles.TaskTitle,
-                        color = StashColors.TextPrimary
+                    SettingsSectionHeader(
+                        iconRes = R.drawable.ic_bell_rounded,
+                        title = strings.notificationsTitle
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
@@ -593,10 +592,9 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = strings.categories,
-                            style = StashTextStyles.TaskTitle,
-                            color = StashColors.TextPrimary
+                        SettingsSectionHeader(
+                            iconRes = R.drawable.ic_tag_rounded,
+                            title = strings.categories
                         )
                         TextButton(onClick = { showAddCategoryDialog = true }) {
                             Text(strings.addShort, color = StashColors.AccentPrimary)
@@ -993,4 +991,33 @@ private fun EditNameDialog(
             }
         }
     )
+}
+
+@Composable
+private fun SettingsSectionHeader(
+    @DrawableRes iconRes: Int,
+    title: String
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(StashColors.AccentSoftBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = StashColors.AccentPrimary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = title,
+            style = StashTextStyles.TaskTitle,
+            color = StashColors.TextPrimary
+        )
+    }
 }

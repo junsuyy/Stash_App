@@ -1,8 +1,11 @@
 package com.stash.app.widget
 
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -11,12 +14,16 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.action.Action
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity as actionStartIntentActivity
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
@@ -34,6 +41,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.stash.app.MainActivity
@@ -49,6 +57,7 @@ import com.stash.app.ui.theme.StashLightPalette
 import com.stash.app.ui.theme.StashStrings
 import com.stash.app.ui.theme.stringsFor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -59,16 +68,9 @@ class TasksWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repository = (context.applicationContext as StashApp).container.repository
-        val profile = repository.profileFlow.first()
+        val initialProfile = repository.profileFlow.first()
         val systemNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-        val isDark = when (profile.themeMode) {
-            AppThemeMode.LIGHT -> false
-            AppThemeMode.DARK -> true
-            AppThemeMode.SYSTEM -> systemNight
-        }
-        val palette = if (isDark) StashDarkPalette else StashLightPalette
-        val strings = stringsFor(profile.language)
 
         val today = LocalDate.now()
         val since7dMs = today
@@ -77,25 +79,61 @@ class TasksWidget : GlanceAppWidget() {
             .toInstant()
             .toEpochMilli()
 
-        val pendingTasks = repository.getPendingTasksForWidget(limit = 4)
-        val timestamps = repository.getCompletedTimestampsSince(since7dMs)
-        val dailyCounts = StashRepository.bucketCompletionsByDay(timestamps)
-        val nowMs = System.currentTimeMillis()
+        val initialNowMs = System.currentTimeMillis()
+        widgetClockMsFlow.value = initialNowMs
+        val initialTasks = repository.observeTasks().first()
+        val initialTimestamps = repository.getCompletedTimestampsSince(since7dMs)
+
+        val openTaskIntent = Intent(context, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_TASK_CAPTURE
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
 
         provideContent {
+            // Observe Flows inside provideContent so active Glance sessions recompose immediately on DB changes.
+            val profile by repository.profileFlow.collectAsState(initial = initialProfile)
+            val allTasks by repository.observeTasks().collectAsState(initial = initialTasks)
+            val timestamps by repository.observeCompletedTimestamps(since7dMs).collectAsState(initial = initialTimestamps)
+            val nowMs by widgetClockMsFlow.collectAsState()
+
+            val isDark = when (profile.themeMode) {
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.DARK -> true
+                AppThemeMode.SYSTEM -> systemNight
+            }
+            val palette = if (isDark) StashDarkPalette else StashLightPalette
+            val strings = stringsFor(profile.language)
+            val (activeTasks, recentCompleted) = StashRepository.partitionTasksWithHold(
+                tasks = allTasks,
+                heldBuckets = emptyMap(),
+                nowMs = nowMs
+            )
+            val dailyCounts = StashRepository.bucketCompletionsByDay(timestamps)
+
             TasksWidgetContent(
-                pendingTasks = pendingTasks,
+                activeTasks = activeTasks,
+                recentCompleted = recentCompleted,
                 dailyCounts = dailyCounts,
                 today = today,
                 nowMs = nowMs,
                 palette = palette,
-                strings = strings
+                strings = strings,
+                openTaskAction = actionStartIntentActivity(openTaskIntent)
             )
         }
     }
 
     companion object {
+        private val widgetClockMsFlow = MutableStateFlow(System.currentTimeMillis())
+
+        fun bumpClock() {
+            widgetClockMsFlow.value = System.currentTimeMillis()
+        }
+
         suspend fun refreshAll(context: Context) {
+            bumpClock()
             withContext(Dispatchers.IO) {
                 runCatching { TasksWidget().updateAll(context.applicationContext) }
             }
@@ -105,12 +143,14 @@ class TasksWidget : GlanceAppWidget() {
 
 @Composable
 private fun TasksWidgetContent(
-    pendingTasks: List<NoteWithDetails>,
+    activeTasks: List<NoteWithDetails>,
+    recentCompleted: List<NoteWithDetails>,
     dailyCounts: Map<LocalDate, Int>,
     today: LocalDate,
     nowMs: Long,
     palette: StashColorPalette,
-    strings: StashStrings
+    strings: StashStrings,
+    openTaskAction: Action
 ) {
     val openAppAction = actionStartActivity<MainActivity>()
 
@@ -119,7 +159,6 @@ private fun TasksWidgetContent(
             .fillMaxSize()
             .cornerRadius(18.dp)
             .background(ColorProvider(palette.widgetBackground))
-            .clickable(openAppAction)
             .padding(14.dp)
     ) {
         Row(
@@ -127,7 +166,9 @@ private fun TasksWidgetContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = GlanceModifier.defaultWeight(),
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .clickable(openAppAction),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -151,21 +192,26 @@ private fun TasksWidgetContent(
                 )
             }
 
+            // Keep <= 3 children in this Row so Glance never drops the trailing Refresh button.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                for (offset in 6 downTo 0) {
-                    val date = today.minusDays(offset.toLong())
-                    val count = dailyCounts[date] ?: 0
-                    Box(
-                        modifier = GlanceModifier
-                            .size(9.dp)
-                            .cornerRadius(3.dp)
-                            .background(ColorProvider(heatmapColorForCount(count, palette)))
-                    ) {}
-                    if (offset > 0) {
-                        Spacer(modifier = GlanceModifier.width(2.dp))
-                    }
+                Box(
+                    modifier = GlanceModifier
+                        .size(28.dp)
+                        .cornerRadius(8.dp)
+                        .background(ColorProvider(palette.accentSoftBg))
+                        .clickable(openTaskAction),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_plus_rounded),
+                        contentDescription = strings.addTaskCta,
+                        colorFilter = ColorFilter.tint(ColorProvider(palette.accentPrimary)),
+                        modifier = GlanceModifier.size(15.dp)
+                    )
                 }
+
                 Spacer(modifier = GlanceModifier.width(6.dp))
+
                 Box(
                     modifier = GlanceModifier
                         .size(28.dp)
@@ -184,14 +230,47 @@ private fun TasksWidgetContent(
             }
         }
 
-        Spacer(modifier = GlanceModifier.height(10.dp))
+        Spacer(modifier = GlanceModifier.height(6.dp))
 
-        if (pendingTasks.isEmpty()) {
+        Row(
+            modifier = GlanceModifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "7d",
+                style = TextStyle(
+                    color = ColorProvider(palette.textSecondaryOnAmbient),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            )
+            Spacer(modifier = GlanceModifier.width(6.dp))
+            // 7 boxes only (<= 10 Glance Row child limit) using end padding instead of extra Spacers.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                for (offset in 6 downTo 0) {
+                    val date = today.minusDays(offset.toLong())
+                    val count = dailyCounts[date] ?: 0
+                    Box(modifier = GlanceModifier.padding(end = if (offset > 0) 3.dp else 0.dp)) {
+                        Box(
+                            modifier = GlanceModifier
+                                .size(9.dp)
+                                .cornerRadius(3.dp)
+                                .background(ColorProvider(heatmapColorForCount(count, palette)))
+                        ) {}
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = GlanceModifier.height(8.dp))
+
+        if (activeTasks.isEmpty() && recentCompleted.isEmpty()) {
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .cornerRadius(12.dp)
                     .background(ColorProvider(palette.surfaceMuted))
+                    .clickable(openTaskAction)
                     .padding(12.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -204,7 +283,7 @@ private fun TasksWidgetContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            provider = ImageProvider(R.drawable.ic_check_circle_rounded),
+                            provider = ImageProvider(R.drawable.ic_task_done_rounded),
                             contentDescription = null,
                             colorFilter = ColorFilter.tint(ColorProvider(palette.accentPrimary)),
                             modifier = GlanceModifier.size(16.dp)
@@ -221,16 +300,42 @@ private fun TasksWidgetContent(
                 }
             }
         } else {
-            Column(modifier = GlanceModifier.fillMaxWidth()) {
-                pendingTasks.forEachIndexed { index, item ->
-                    WidgetTaskRow(
-                        item = item,
-                        nowMs = nowMs,
-                        palette = palette,
-                        onOpenApp = openAppAction
-                    )
-                    if (index < pendingTasks.lastIndex) {
+            LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
+                items(activeTasks, itemId = { it.note.id }) { item ->
+                    Column(modifier = GlanceModifier.fillMaxWidth()) {
+                        WidgetTaskRow(
+                            item = item,
+                            nowMs = nowMs,
+                            palette = palette,
+                            onOpenApp = openAppAction
+                        )
                         Spacer(modifier = GlanceModifier.height(6.dp))
+                    }
+                }
+
+                if (recentCompleted.isNotEmpty()) {
+                    item(itemId = -100L) {
+                        Text(
+                            text = strings.completedCount(recentCompleted.size),
+                            style = TextStyle(
+                                color = ColorProvider(palette.textSecondaryOnAmbient),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            modifier = GlanceModifier.padding(top = 4.dp, bottom = 6.dp)
+                        )
+                    }
+
+                    items(recentCompleted, itemId = { -it.note.id }) { item ->
+                        Column(modifier = GlanceModifier.fillMaxWidth()) {
+                            WidgetTaskRow(
+                                item = item,
+                                nowMs = nowMs,
+                                palette = palette,
+                                onOpenApp = openAppAction
+                            )
+                            Spacer(modifier = GlanceModifier.height(6.dp))
+                        }
                     }
                 }
             }
@@ -243,9 +348,10 @@ private fun WidgetTaskRow(
     item: NoteWithDetails,
     nowMs: Long,
     palette: StashColorPalette,
-    onOpenApp: androidx.glance.action.Action
+    onOpenApp: Action
 ) {
     val note = item.note
+    val isDone = note.isCompleted
     val ageDays = TimeUnit.MILLISECONDS.toDays((nowMs - note.createdAt).coerceAtLeast(0L))
     val ageLabel = if (ageDays >= 7) "${ageDays}d+" else "${ageDays}d"
     val ageColor = when {
@@ -259,34 +365,53 @@ private fun WidgetTaskRow(
             .fillMaxWidth()
             .cornerRadius(10.dp)
             .background(ColorProvider(palette.surfaceMuted))
-            .clickable(onOpenApp)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 18.dp squircle rendered with nested Box because Glance has no BorderStroke modifier.
         Box(
             modifier = GlanceModifier
                 .size(36.dp)
                 .clickable(
                     actionRunCallback<ToggleTaskAction>(
-                        actionParametersOf(ToggleTaskAction.TASK_ID_KEY to note.id)
+                        actionParametersOf(
+                            ToggleTaskAction.TASK_ID_KEY to note.id,
+                            ToggleTaskAction.TARGET_COMPLETED_KEY to !isDone
+                        )
                     )
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = GlanceModifier
-                    .size(18.dp)
-                    .cornerRadius(6.dp)
-                    .background(ColorProvider(palette.accentPrimary)),
-                contentAlignment = Alignment.Center
-            ) {
+            if (isDone) {
                 Box(
                     modifier = GlanceModifier
-                        .size(15.dp)
-                        .cornerRadius(5.dp)
-                        .background(ColorProvider(palette.surfaceSolid))
-                ) {}
+                        .size(18.dp)
+                        .cornerRadius(6.dp)
+                        .background(ColorProvider(palette.accentSolid)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_check_rounded),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(ColorProvider(Color.White)),
+                        modifier = GlanceModifier.size(12.dp)
+                    )
+                }
+            } else {
+                // 18.dp squircle outline via nested Box because Glance has no BorderStroke modifier.
+                Box(
+                    modifier = GlanceModifier
+                        .size(18.dp)
+                        .cornerRadius(6.dp)
+                        .background(ColorProvider(palette.accentPrimary)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = GlanceModifier
+                            .size(15.dp)
+                            .cornerRadius(5.dp)
+                            .background(ColorProvider(palette.surfaceSolid))
+                    ) {}
+                }
             }
         }
 
@@ -306,23 +431,28 @@ private fun WidgetTaskRow(
             text = note.title.ifBlank { note.content },
             maxLines = 1,
             style = TextStyle(
-                color = ColorProvider(palette.textPrimary),
+                color = ColorProvider(if (isDone) palette.textSecondaryOnAmbient else palette.textPrimary),
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
             ),
-            modifier = GlanceModifier.defaultWeight()
+            modifier = GlanceModifier
+                .defaultWeight()
+                .clickable(onOpenApp)
         )
 
-        Spacer(modifier = GlanceModifier.width(6.dp))
+        if (!isDone) {
+            Spacer(modifier = GlanceModifier.width(6.dp))
 
-        Text(
-            text = ageLabel,
-            style = TextStyle(
-                color = ColorProvider(ageColor),
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium
+            Text(
+                text = ageLabel,
+                style = TextStyle(
+                    color = ColorProvider(ageColor),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium
+                )
             )
-        )
+        }
     }
 }

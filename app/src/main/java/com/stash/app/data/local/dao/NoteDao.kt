@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.stash.app.data.local.NoteEntity
+import com.stash.app.data.local.NoteMediaEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.SubTaskEntity
 import kotlinx.coroutines.flow.Flow
@@ -30,11 +31,29 @@ interface NoteDao {
     fun observeNotesFeed(): Flow<List<NoteWithDetails>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE type IN ('IMAGE', 'VIDEO') OR (type != 'TASK' AND mediaPath IS NOT NULL) ORDER BY createdAt DESC")
+    @Query(
+        """
+        SELECT * FROM notes
+        WHERE type IN ('IMAGE', 'VIDEO')
+           OR (type != 'TASK' AND (mediaPath IS NOT NULL OR EXISTS(
+               SELECT 1 FROM note_media m WHERE m.noteId = notes.id AND m.type IN ('IMAGE', 'VIDEO')
+           )))
+        ORDER BY createdAt DESC
+        """
+    )
     fun observeMediaNotes(): Flow<List<NoteWithDetails>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE type = 'AUDIO' OR (type != 'TASK' AND audioPath IS NOT NULL) ORDER BY createdAt DESC")
+    @Query(
+        """
+        SELECT * FROM notes
+        WHERE type = 'AUDIO'
+           OR (type != 'TASK' AND (audioPath IS NOT NULL OR EXISTS(
+               SELECT 1 FROM note_media m WHERE m.noteId = notes.id AND m.type = 'AUDIO'
+           )))
+        ORDER BY createdAt DESC
+        """
+    )
     fun observeAudioNotes(): Flow<List<NoteWithDetails>>
 
     @Transaction
@@ -61,10 +80,6 @@ interface NoteDao {
     @Transaction
     @Query("SELECT * FROM notes WHERE type = 'TASK' ORDER BY isCompleted ASC, createdAt ASC")
     fun observeTasks(): Flow<List<NoteWithDetails>>
-
-    @Transaction
-    @Query("SELECT * FROM notes WHERE type = 'TASK' AND isCompleted = 0 ORDER BY createdAt ASC LIMIT :limit")
-    suspend fun getPendingTasksOnce(limit: Int = 4): List<NoteWithDetails>
 
     @Query(
         """
@@ -140,6 +155,12 @@ interface NoteDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNote(note: NoteEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNoteMedia(items: List<NoteMediaEntity>)
+
+    @Query("SELECT filePath FROM note_media WHERE noteId = :noteId")
+    suspend fun getMediaPathsForNote(noteId: Long): List<String>
 
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun deleteNoteById(id: Long)

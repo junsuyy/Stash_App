@@ -91,7 +91,10 @@ class TasksViewModel(
     )
 
     fun refreshTimeWindow() {
-        nowMsFlow.value = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        if (kotlin.math.abs(now - nowMsFlow.value) >= 60_000L) {
+            nowMsFlow.value = now
+        }
     }
 
     fun selectCategory(categoryId: Long?) {

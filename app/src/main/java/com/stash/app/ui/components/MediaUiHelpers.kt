@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,6 +91,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.stash.app.R
 import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.ItemType
+import com.stash.app.data.local.NoteMediaEntity
 import com.stash.app.ui.theme.StashColors
 import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
@@ -215,6 +218,54 @@ fun TaskAgeBadge(
             style = StashTextStyles.MonoMeta,
             color = badgeFg
         )
+    }
+}
+
+@Composable
+fun MediaAttachmentList(
+    mediaItems: List<NoteMediaEntity>,
+    modifier: Modifier = Modifier
+) {
+    if (mediaItems.isEmpty()) return
+    val visualItems = remember(mediaItems) {
+        mediaItems.filter { it.type == ItemType.IMAGE || it.type == ItemType.VIDEO }
+    }
+    val audioItems = remember(mediaItems) {
+        mediaItems.filter { it.type == ItemType.AUDIO }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        when (visualItems.size) {
+            0 -> Unit
+            1 -> {
+                val single = visualItems.first()
+                MediaAttachmentCard(
+                    mediaPath = single.filePath,
+                    itemType = single.type
+                )
+            }
+            else -> {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(visualItems, key = { "${it.id}_${it.filePath}" }) { media ->
+                        MediaAttachmentCard(
+                            mediaPath = media.filePath,
+                            itemType = media.type,
+                            modifier = Modifier.width(236.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        audioItems.forEach { audio ->
+            AudioMiniPlayer(audioPath = audio.filePath)
+        }
     }
 }
 

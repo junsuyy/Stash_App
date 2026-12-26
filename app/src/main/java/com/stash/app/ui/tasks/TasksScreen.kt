@@ -1,5 +1,13 @@
 package com.stash.app.ui.tasks
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -60,13 +69,12 @@ import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.repository.StashRepository
 import com.stash.app.ui.components.AnimatedSquircleCheckbox
-import com.stash.app.ui.components.AudioMiniPlayer
 import com.stash.app.ui.components.CategoryBadgeChip
 import com.stash.app.ui.components.CategoryColorDot
 import com.stash.app.ui.components.CategoryEditorDialog
 import com.stash.app.ui.components.EmptyStatePanel
 import com.stash.app.ui.components.ErrorBanner
-import com.stash.app.ui.components.MediaAttachmentCard
+import com.stash.app.ui.components.MediaAttachmentList
 import com.stash.app.ui.components.TaskAgeBadge
 import com.stash.app.ui.components.animatedTaskTitleColor
 import com.stash.app.ui.theme.StashColors
@@ -132,7 +140,7 @@ fun TasksScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_plus_rounded),
+                    painter = painterResource(id = R.drawable.ic_tag_rounded),
                     contentDescription = null,
                     tint = StashColors.AccentPrimary,
                     modifier = Modifier.size(16.dp)
@@ -220,7 +228,7 @@ fun TasksScreen(
                         iconRes = if (isFiltered) {
                             R.drawable.ic_search_rounded
                         } else {
-                            R.drawable.ic_check_square_rounded
+                            R.drawable.ic_task_done_rounded
                         },
                         title = if (isFiltered) {
                             strings.tasksFilteredEmptyTitle
@@ -251,9 +259,10 @@ fun TasksScreen(
                     if (uiState.pendingTasks.isEmpty()) {
                         item(key = "all_done_notice") {
                             EmptyStatePanel(
-                                iconRes = R.drawable.ic_check_circle_rounded,
+                                iconRes = R.drawable.ic_task_done_rounded,
                                 title = strings.allFilteredDoneTitle,
-                                subtitle = strings.allFilteredDoneSubtitle
+                                subtitle = strings.allFilteredDoneSubtitle,
+                                modifier = Modifier.animateItem()
                             )
                         }
                     } else {
@@ -266,7 +275,8 @@ fun TasksScreen(
                                 onRequestDelete = { pendingDeleteTask = item },
                                 onToggleSubTask = onToggleSubTask,
                                 onAddSubTask = onAddSubTask,
-                                onDeleteSubTask = onDeleteSubTask
+                                onDeleteSubTask = onDeleteSubTask,
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -274,9 +284,15 @@ fun TasksScreen(
                     if (uiState.completedTasks.isNotEmpty()) {
                         item(key = "completed_header") {
                             val toggleShape = RoundedCornerShape(StashRadii.Chip)
+                            val chevronAngle by animateFloatAsState(
+                                targetValue = if (showCompleted) 180f else 0f,
+                                animationSpec = tween(durationMillis = 180),
+                                label = "completed_chevron"
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .animateItem()
                                     .defaultMinSize(minHeight = 44.dp)
                                     .clip(toggleShape)
                                     .background(StashColors.SurfaceGlassStrong, toggleShape)
@@ -291,11 +307,22 @@ fun TasksScreen(
                                     style = StashTextStyles.LabelMuted,
                                     color = StashColors.TextPrimary
                                 )
-                                Text(
-                                    text = if (showCompleted) strings.hide else strings.show,
-                                    style = StashTextStyles.MonoMeta,
-                                    color = StashColors.AccentPrimary
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = if (showCompleted) strings.hide else strings.show,
+                                        style = StashTextStyles.MonoMeta,
+                                        color = StashColors.AccentPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_chevron_down_rounded),
+                                        contentDescription = null,
+                                        tint = StashColors.AccentPrimary,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .rotate(chevronAngle)
+                                    )
+                                }
                             }
                         }
 
@@ -309,7 +336,8 @@ fun TasksScreen(
                                     onRequestDelete = { pendingDeleteTask = item },
                                     onToggleSubTask = onToggleSubTask,
                                     onAddSubTask = onAddSubTask,
-                                    onDeleteSubTask = onDeleteSubTask
+                                    onDeleteSubTask = onDeleteSubTask,
+                                    modifier = Modifier.animateItem()
                                 )
                             }
                         }
@@ -417,7 +445,8 @@ private fun TaskItemRow(
     onRequestDelete: () -> Unit,
     onToggleSubTask: (Long, Boolean) -> Unit,
     onAddSubTask: (Long, String, Int) -> Unit,
-    onDeleteSubTask: (Long) -> Unit
+    onDeleteSubTask: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     TaskDetailCard(
         item = item,
@@ -433,7 +462,8 @@ private fun TaskItemRow(
                 (item.subTasks.maxOfOrNull { it.sortOrder } ?: -1) + 1
             )
         },
-        onDeleteSubTask = onDeleteSubTask
+        onDeleteSubTask = onDeleteSubTask,
+        modifier = modifier
     )
 }
 
@@ -446,7 +476,8 @@ private fun TaskDetailCard(
     onRequestDelete: () -> Unit,
     onToggleSubTask: (Long, Boolean) -> Unit,
     onAddSubTask: (String) -> Unit,
-    onDeleteSubTask: (Long) -> Unit
+    onDeleteSubTask: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val note = item.note
     val isOverdue = !note.isCompleted && (nowMs - note.createdAt) >= StashRepository.OVERDUE_AGE_MS
@@ -463,7 +494,7 @@ private fun TaskDetailCard(
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(StashRadii.TaskCard),
         color = StashColors.SurfaceSolid,
         border = BorderStroke(
@@ -471,7 +502,7 @@ private fun TaskDetailCard(
             if (isOverdue) StashColors.StatusOverdue.copy(alpha = 0.35f) else StashColors.BorderSubtle
         )
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.animateContentSize(tween(180)).padding(14.dp)) {
             val strings = StashCopy
             val displayTitle = note.title.ifBlank { note.content }
             val titleColor = animatedTaskTitleColor(note.isCompleted)
@@ -542,17 +573,12 @@ private fun TaskDetailCard(
                 }
             }
 
-            if (note.mediaPath != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                MediaAttachmentCard(
-                    mediaPath = note.mediaPath,
-                    itemType = note.type
-                )
+            val orderedMedia = remember(item.mediaItems, note.mediaPath, note.audioPath) {
+                item.orderedMediaItems()
             }
-
-            if (note.audioPath != null) {
+            if (orderedMedia.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
-                AudioMiniPlayer(audioPath = note.audioPath)
+                MediaAttachmentList(mediaItems = orderedMedia)
             }
 
             val orderedSubTasks = remember(item.subTasks) {
@@ -599,48 +625,54 @@ private fun TaskDetailCard(
                 }
             }
 
-            if (showSubTaskInput) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = subTaskInput,
-                        onValueChange = { subTaskInput = it },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        shape = RoundedCornerShape(StashRadii.Chip),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = StashColors.AccentPrimary,
-                            unfocusedBorderColor = StashColors.BorderSubtle,
-                            focusedContainerColor = StashColors.SurfaceMuted,
-                            unfocusedContainerColor = StashColors.SurfaceMuted
-                        ),
-                        placeholder = {
-                            Text(
-                                text = strings.subTaskHint,
-                                style = StashTextStyles.BodyText,
-                                color = StashColors.TextSecondaryOnAmbient
-                            )
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { submitSubTask() })
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    IconButton(
-                        onClick = ::submitSubTask,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(StashRadii.Chip))
-                            .background(StashColors.AccentSoftBg)
+            AnimatedVisibility(
+                visible = showSubTaskInput,
+                enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+                exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_check_rounded),
-                            contentDescription = strings.saveSubTaskA11y,
-                            tint = StashColors.AccentPrimary,
-                            modifier = Modifier.size(18.dp)
+                        OutlinedTextField(
+                            value = subTaskInput,
+                            onValueChange = { subTaskInput = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            shape = RoundedCornerShape(StashRadii.Chip),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = StashColors.AccentPrimary,
+                                unfocusedBorderColor = StashColors.BorderSubtle,
+                                focusedContainerColor = StashColors.SurfaceMuted,
+                                unfocusedContainerColor = StashColors.SurfaceMuted
+                            ),
+                            placeholder = {
+                                Text(
+                                    text = strings.subTaskHint,
+                                    style = StashTextStyles.BodyText,
+                                    color = StashColors.TextSecondaryOnAmbient
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { submitSubTask() })
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        IconButton(
+                            onClick = ::submitSubTask,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(StashRadii.Chip))
+                                .background(StashColors.AccentSoftBg)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_check_rounded),
+                                contentDescription = strings.saveSubTaskA11y,
+                                tint = StashColors.AccentPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

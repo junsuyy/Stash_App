@@ -44,15 +44,34 @@ data class UserProfile(
 
 class ProfilePreferences(context: Context) {
     private val dataStore = context.applicationContext.profileDataStore
+    private val quickCache = context.applicationContext.getSharedPreferences(
+        "stash_ui_cache",
+        Context.MODE_PRIVATE
+    )
+
+    fun readQuickSnapshot(): UserProfile = UserProfile(
+        themeMode = AppThemeMode.fromStorage(quickCache.getString(CACHE_THEME_MODE, null)),
+        language = AppLanguage.fromStorage(quickCache.getString(CACHE_LANGUAGE, null))
+    )
 
     val profileFlow: Flow<UserProfile> = dataStore.data.map { prefs ->
+        val themeMode = AppThemeMode.fromStorage(prefs[KEY_THEME_MODE])
+        val language = AppLanguage.fromStorage(prefs[KEY_LANGUAGE])
+        if (quickCache.getString(CACHE_THEME_MODE, null) != themeMode.storageKey ||
+            quickCache.getString(CACHE_LANGUAGE, null) != language.storageKey
+        ) {
+            quickCache.edit()
+                .putString(CACHE_THEME_MODE, themeMode.storageKey)
+                .putString(CACHE_LANGUAGE, language.storageKey)
+                .apply()
+        }
         UserProfile(
             name = prefs[KEY_NAME]?.takeIf { it.isNotBlank() } ?: "User",
             avatarPath = prefs[KEY_AVATAR_PATH],
             notificationsEnabled = prefs[KEY_NOTIFICATIONS_ENABLED] ?: true,
             notificationHour = prefs[KEY_NOTIFICATION_HOUR] ?: 9,
-            themeMode = AppThemeMode.fromStorage(prefs[KEY_THEME_MODE]),
-            language = AppLanguage.fromStorage(prefs[KEY_LANGUAGE])
+            themeMode = themeMode,
+            language = language
         )
     }
 
@@ -80,18 +99,22 @@ class ProfilePreferences(context: Context) {
     }
 
     suspend fun updateThemeMode(mode: AppThemeMode) {
+        quickCache.edit().putString(CACHE_THEME_MODE, mode.storageKey).apply()
         dataStore.edit { prefs ->
             prefs[KEY_THEME_MODE] = mode.storageKey
         }
     }
 
     suspend fun updateLanguage(language: AppLanguage) {
+        quickCache.edit().putString(CACHE_LANGUAGE, language.storageKey).apply()
         dataStore.edit { prefs ->
             prefs[KEY_LANGUAGE] = language.storageKey
         }
     }
 
     private companion object {
+        const val CACHE_THEME_MODE = "theme_mode"
+        const val CACHE_LANGUAGE = "app_language"
         val KEY_NAME = stringPreferencesKey("user_name")
         val KEY_AVATAR_PATH = stringPreferencesKey("avatar_path")
         val KEY_NOTIFICATIONS_ENABLED = booleanPreferencesKey("overdue_notifications_enabled")

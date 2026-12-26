@@ -54,17 +54,18 @@ class MainActivity : ComponentActivity() {
         val repository = container.repository
 
         if (savedInstanceState == null) {
-            handleShareIntent(intent, container)
+            handleIncomingIntent(intent, container)
         }
+
+        val quickProfile = container.profilePreferences.readQuickSnapshot()
 
         setContent {
             val userProfile by repository.profileFlow
-                .collectAsStateWithLifecycle(initialValue = null)
-            val loadedProfile = userProfile ?: return@setContent
+                .collectAsStateWithLifecycle(initialValue = quickProfile)
 
             StashTheme(
-                themeMode = loadedProfile.themeMode,
-                language = loadedProfile.language
+                themeMode = userProfile.themeMode,
+                language = userProfile.language
             ) {
                 var requestedNotificationPermission by rememberSaveable { mutableStateOf(false) }
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -83,7 +84,9 @@ class MainActivity : ComponentActivity() {
 
                 var selectedTab by rememberSaveable { mutableStateOf(StashTab.HOME) }
                 var showQuickCapture by rememberSaveable { mutableStateOf(false) }
+                var quickCaptureInitialIsTask by rememberSaveable { mutableStateOf(false) }
                 val openNotesOnShare by container.openNotesOnShareSignal.collectAsStateWithLifecycle()
+                val openTaskCapture by container.openTaskCaptureSignal.collectAsStateWithLifecycle()
 
                 LaunchedEffect(openNotesOnShare) {
                     if (openNotesOnShare) {
@@ -92,7 +95,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Only initialize and collect the ViewModel for the active tab to keep startup fast.
+                LaunchedEffect(openTaskCapture) {
+                    if (openTaskCapture) {
+                        quickCaptureInitialIsTask = true
+                        showQuickCapture = true
+                        container.openTaskCaptureSignal.value = false
+                    }
+                }
+
+                fun openCapture(isTask: Boolean) {
+                    quickCaptureInitialIsTask = isTask
+                    showQuickCapture = true
+                }
+
                 AmbientMeshBackground {
                     when (selectedTab) {
                         StashTab.HOME -> {
@@ -106,9 +121,9 @@ class MainActivity : ComponentActivity() {
                                 onToggleTask = homeViewModel::toggleTaskCompleted,
                                 onSnoozeTask = homeViewModel::snoozeTaskThreeDays,
                                 onSearchQueryChange = homeViewModel::updateSearchQuery,
-                                onNavigateTab = { tab -> selectedTab = tab },
+                                onNavigateTab = { nextTab -> selectedTab = nextTab },
                                 onSelectHeatmapDate = homeViewModel::selectHeatmapDate,
-                                onOpenQuickCapture = { showQuickCapture = true },
+                                onOpenQuickCapture = { openCapture(isTask = true) },
                                 onClearError = homeViewModel::clearError
                             )
                         }
@@ -129,7 +144,7 @@ class MainActivity : ComponentActivity() {
                                 onAddSubTask = tasksViewModel::addSubTask,
                                 onDeleteSubTask = tasksViewModel::deleteSubTask,
                                 onAddCategory = tasksViewModel::addCategory,
-                                onOpenQuickCapture = { showQuickCapture = true },
+                                onOpenQuickCapture = { openCapture(isTask = true) },
                                 onClearError = tasksViewModel::clearError
                             )
                         }
@@ -144,7 +159,7 @@ class MainActivity : ComponentActivity() {
                                 onFilterChange = notesViewModel::setFilter,
                                 onSearchQueryChange = notesViewModel::updateSearchQuery,
                                 onDeleteNote = notesViewModel::deleteNote,
-                                onOpenQuickCapture = { showQuickCapture = true },
+                                onOpenQuickCapture = { openCapture(isTask = false) },
                                 onClearError = notesViewModel::clearError
                             )
                         }
@@ -174,7 +189,7 @@ class MainActivity : ComponentActivity() {
                     FloatingBottomBar(
                         selectedTab = selectedTab,
                         onTabSelected = { selectedTab = it },
-                        onQuickCaptureClick = { showQuickCapture = true },
+                        onQuickCaptureClick = { openCapture(isTask = selectedTab == StashTab.TASKS) },
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
 
@@ -183,6 +198,7 @@ class MainActivity : ComponentActivity() {
                             .collectAsStateWithLifecycle(initialValue = emptyList())
                         QuickCaptureSheet(
                             categories = categories,
+                            initialIsTask = quickCaptureInitialIsTask,
                             createAudioFile = repository::createAudioOutputFile,
                             onCreateCategory = { name, colorHex, onResult ->
                                 container.appScope.launch {
@@ -195,15 +211,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onDismiss = { showQuickCapture = false },
-                            onSave = { type, title, content, mediaUri, audioPath, categoryId, subTasks, onResult ->
+                            onSave = { type, title, content, mediaDrafts, categoryId, subTasks, onResult ->
                                 container.appScope.launch {
                                     val saved = runCatching {
                                         repository.saveNote(
                                             type = type,
                                             title = title,
                                             content = content,
-                                            mediaUri = mediaUri,
-                                            internalAudioPath = audioPath,
+                                            mediaDrafts = mediaDrafts,
                                             categoryId = categoryId,
                                             subTaskTitles = subTasks
                                         )
@@ -224,11 +239,19 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleShareIntent(intent, (application as StashApp).container)
+        handleIncomingIntent(intent, (application as StashApp).container)
     }
 
-    private fun handleShareIntent(intent: Intent?, container: AppContainer) {
-        if (intent?.action != Intent.ACTION_SEND) return
+    private fun handleIncomingIntent(intent: Intent?, container: AppContainer) {
+        when (intent?.action) {
+            ACTION_OPEN_TASK_CAPTURE -> {
+                intent.action = null
+                container.openTaskCaptureSignal.value = true
+                return
+            }
+            Intent.ACTION_SEND -> Unit
+            else -> return
+        }
 
         val mime = intent.type.orEmpty()
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
@@ -272,6 +295,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        const val ACTION_OPEN_TASK_CAPTURE = "com.stash.app.action.OPEN_TASK_CAPTURE"
     }
 }
 

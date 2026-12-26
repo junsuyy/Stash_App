@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.stash.app.data.local.dao.CategoryDao
 import com.stash.app.data.local.dao.NoteDao
@@ -19,8 +20,8 @@ class Converters {
 }
 
 @Database(
-    entities = [NoteEntity::class, CategoryEntity::class, SubTaskEntity::class],
-    version = 1,
+    entities = [NoteEntity::class, CategoryEntity::class, SubTaskEntity::class, NoteMediaEntity::class],
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -31,6 +32,43 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         @Volatile
         private var instance: AppDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS note_media (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        noteId INTEGER NOT NULL,
+                        type TEXT NOT NULL,
+                        filePath TEXT NOT NULL,
+                        sortOrder INTEGER NOT NULL,
+                        FOREIGN KEY(noteId) REFERENCES notes(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_media_noteId ON note_media(noteId)")
+                db.execSQL(
+                    """
+                    INSERT INTO note_media (noteId, type, filePath, sortOrder)
+                    SELECT id,
+                           CASE WHEN type = 'VIDEO' THEN 'VIDEO' ELSE 'IMAGE' END,
+                           mediaPath,
+                           0
+                    FROM notes
+                    WHERE mediaPath IS NOT NULL AND mediaPath != ''
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO note_media (noteId, type, filePath, sortOrder)
+                    SELECT id, 'AUDIO', audioPath, 1
+                    FROM notes
+                    WHERE audioPath IS NOT NULL AND audioPath != ''
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): AppDatabase {
             return instance ?: synchronized(this) {
@@ -44,6 +82,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "stash.db"
             )
+                .addMigrations(MIGRATION_1_2)
                 .addCallback(SeedCategoriesCallback)
                 .build()
         }

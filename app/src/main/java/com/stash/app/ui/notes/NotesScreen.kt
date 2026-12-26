@@ -43,10 +43,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.stash.app.R
 import com.stash.app.data.local.NoteWithDetails
-import com.stash.app.ui.components.AudioMiniPlayer
 import com.stash.app.ui.components.EmptyStatePanel
 import com.stash.app.ui.components.ErrorBanner
-import com.stash.app.ui.components.MediaAttachmentCard
+import com.stash.app.ui.components.MediaAttachmentList
 import com.stash.app.ui.theme.StashColors
 import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
@@ -258,7 +257,8 @@ fun NotesScreen(
                     items(uiState.notes, key = { it.note.id }) { item ->
                         NoteVaultCard(
                             item = item,
-                            onRequestDelete = { pendingDeleteNote = item }
+                            onRequestDelete = { pendingDeleteNote = item },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
@@ -306,7 +306,8 @@ fun NotesScreen(
 @Composable
 private fun NoteVaultCard(
     item: NoteWithDetails,
-    onRequestDelete: () -> Unit
+    onRequestDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val strings = StashCopy
     val note = item.note
@@ -318,7 +319,7 @@ private fun NoteVaultCard(
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(StashRadii.TaskCard),
         color = StashColors.SurfaceSolid,
         border = BorderStroke(1.dp, StashColors.BorderSubtle)
@@ -383,17 +384,12 @@ private fun NoteVaultCard(
                 )
             }
 
-            if (note.mediaPath != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                MediaAttachmentCard(
-                    mediaPath = note.mediaPath,
-                    itemType = note.type
-                )
+            val orderedMedia = remember(item.mediaItems, note.mediaPath, note.audioPath) {
+                item.orderedMediaItems()
             }
-
-            if (note.audioPath != null) {
+            if (orderedMedia.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
-                AudioMiniPlayer(audioPath = note.audioPath)
+                MediaAttachmentList(mediaItems = orderedMedia)
             }
         }
     }

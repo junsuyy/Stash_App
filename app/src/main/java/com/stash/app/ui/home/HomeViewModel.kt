@@ -47,6 +47,7 @@ class HomeViewModel(
     private val repository: StashRepository
 ) : ViewModel() {
 
+    private val todayFlow = MutableStateFlow(LocalDate.now())
     private val nowMsFlow = MutableStateFlow(System.currentTimeMillis())
     private val selectedDateFlow = MutableStateFlow<LocalDate?>(null)
     private val searchQueryFlow = MutableStateFlow("")
@@ -54,57 +55,51 @@ class HomeViewModel(
     private val bucketHold = TaskToggleHold(viewModelScope)
     private var expiryJob: Job? = null
 
-    private val dashboardFlow = nowMsFlow.flatMapLatest { nowMs ->
-        val since14dMs = LocalDate.now()
-            .minusDays(13)
-            .atStartOfDay(ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
-
+    // Only rebuild Room queries when the calendar day changes, not on every tab resume.
+    private val dayQueriesFlow = todayFlow.flatMapLatest { today ->
+        val zone = ZoneId.systemDefault()
+        val since14dMs = today.minusDays(13).atStartOfDay(zone).toInstant().toEpochMilli()
+        val overdueCutoffAnchorMs = System.currentTimeMillis()
         combine(
             repository.profileFlow,
-            repository.observeBentoStats(nowMs),
+            repository.observeBentoStats(overdueCutoffAnchorMs),
             repository.observeCompletedTimestamps(since14dMs),
             repository.observeTasks(),
-            repository.observeCategories(),
-            bucketHold.heldBuckets
-        ) { values ->
-            val profile = values[0] as com.stash.app.data.prefs.UserProfile
-            val bento = values[1] as BentoStats
-            @Suppress("UNCHECKED_CAST")
-            val timestamps = values[2] as List<Long>
-            @Suppress("UNCHECKED_CAST")
-            val allTasks = values[3] as List<NoteWithDetails>
-            @Suppress("UNCHECKED_CAST")
-            val categories = values[4] as List<CategoryEntity>
-            @Suppress("UNCHECKED_CAST")
-            val heldBuckets = values[5] as Map<Long, Boolean>
-
-            val dailyCounts = StashRepository.bucketCompletionsByDay(timestamps)
-            val streakDays = StashRepository.calculateStreakDays(dailyCounts)
-            val (pending, recentCompletedAll) = StashRepository.partitionTasksWithHold(
-                tasks = allTasks,
-                heldBuckets = heldBuckets,
-                nowMs = nowMs
-            )
-            scheduleNextExpiry(recentCompletedAll)
-            val overdue = allTasks.filter {
-                !it.note.isCompleted && (nowMs - it.note.createdAt) >= StashRepository.OVERDUE_AGE_MS
-            }
-            HomeUiState(
-                userName = profile.name,
-                avatarPath = profile.avatarPath,
-                bento = bento,
-                dailyCounts = dailyCounts,
-                streakDays = streakDays,
-                priorityTasks = pending.take(3),
-                recentCompletedTasks = recentCompletedAll.take(5),
-                overdueTasks = overdue,
-                categories = categories,
-                nowMs = nowMs,
-                isLoading = false
-            )
+            repository.observeCategories()
+        ) { profile, bento, timestamps, allTasks, categories ->
+            DayBundle(profile, bento, timestamps, allTasks, categories)
         }
+    }
+
+    private val dashboardFlow = combine(
+        dayQueriesFlow,
+        nowMsFlow,
+        bucketHold.heldBuckets
+    ) { bundle, nowMs, heldBuckets ->
+        val dailyCounts = StashRepository.bucketCompletionsByDay(bundle.timestamps)
+        val streakDays = StashRepository.calculateStreakDays(dailyCounts)
+        val (pending, recentCompletedAll) = StashRepository.partitionTasksWithHold(
+            tasks = bundle.allTasks,
+            heldBuckets = heldBuckets,
+            nowMs = nowMs
+        )
+        scheduleNextExpiry(recentCompletedAll)
+        val overdue = bundle.allTasks.filter {
+            !it.note.isCompleted && (nowMs - it.note.createdAt) >= StashRepository.OVERDUE_AGE_MS
+        }
+        HomeUiState(
+            userName = bundle.profile.name,
+            avatarPath = bundle.profile.avatarPath,
+            bento = bundle.bento,
+            dailyCounts = dailyCounts,
+            streakDays = streakDays,
+            priorityTasks = pending.take(3),
+            recentCompletedTasks = recentCompletedAll.take(5),
+            overdueTasks = overdue,
+            categories = bundle.categories,
+            nowMs = nowMs,
+            isLoading = false
+        )
     }
 
     private val selectedDayItemsFlow = selectedDateFlow.flatMapLatest { date ->
@@ -154,7 +149,14 @@ class HomeViewModel(
     )
 
     fun refreshTimeWindow() {
-        nowMsFlow.value = System.currentTimeMillis()
+        val currentDay = LocalDate.now()
+        if (todayFlow.value != currentDay) {
+            todayFlow.value = currentDay
+        }
+        val now = System.currentTimeMillis()
+        if (kotlin.math.abs(now - nowMsFlow.value) >= 60_000L) {
+            nowMsFlow.value = now
+        }
     }
 
     fun selectHeatmapDate(date: LocalDate?) {
@@ -194,6 +196,14 @@ class HomeViewModel(
                 .onFailure { actionErrorFlow.value = repository.currentStrings().errSnoozeTask }
         }
     }
+
+    private data class DayBundle(
+        val profile: com.stash.app.data.prefs.UserProfile,
+        val bento: BentoStats,
+        val timestamps: List<Long>,
+        val allTasks: List<NoteWithDetails>,
+        val categories: List<CategoryEntity>
+    )
 
     companion object {
         fun factory(repository: StashRepository): ViewModelProvider.Factory =
