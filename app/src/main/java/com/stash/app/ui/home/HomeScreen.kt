@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stash.app.R
+import com.stash.app.data.local.ItemType
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.ui.components.AnimatedSquircleCheckbox
 import com.stash.app.ui.components.BentoStatCard
@@ -62,6 +65,7 @@ import com.stash.app.ui.components.CategoryBadgeChip
 import com.stash.app.ui.components.CobaltHeatmapStrip
 import com.stash.app.ui.components.DayDetailSheet
 import com.stash.app.ui.components.EmptyStatePanel
+import com.stash.app.ui.components.NoteDetailDialog
 import com.stash.app.ui.components.StashTab
 import com.stash.app.ui.components.TaskAgeBadge
 import com.stash.app.ui.components.TaskDeadlineBadge
@@ -90,6 +94,7 @@ fun HomeScreen(
 ) {
     var showSearchDialog by remember { mutableStateOf(false) }
     var showOverdueDialog by remember { mutableStateOf(false) }
+    var selectedSearchNote by remember { mutableStateOf<NoteWithDetails?>(null) }
     val strings = StashCopy
 
     LazyColumn(
@@ -102,7 +107,7 @@ fun HomeScreen(
             HomeHeader(
                 userName = uiState.userName,
                 avatarPath = uiState.avatarPath,
-                hasOverdueAlert = uiState.bento.overdueTasksCount > 0,
+                hasOverdueAlert = uiState.bento.overdueTasksCount > 0 || uiState.dueSoonTasks.isNotEmpty(),
                 onSearchClick = { showSearchDialog = true },
                 onBellClick = { showOverdueDialog = true },
                 onAvatarClick = { onNavigateTab(StashTab.PROFILE) }
@@ -204,6 +209,15 @@ fun HomeScreen(
             query = uiState.searchQuery,
             results = uiState.searchResults,
             onQueryChange = onSearchQueryChange,
+            onSelectResult = { item ->
+                onSearchQueryChange("")
+                showSearchDialog = false
+                if (item.note.type == ItemType.TASK) {
+                    onNavigateTab(StashTab.TASKS)
+                } else {
+                    selectedSearchNote = item
+                }
+            },
             onDismiss = {
                 onSearchQueryChange("")
                 showSearchDialog = false
@@ -211,9 +225,18 @@ fun HomeScreen(
         )
     }
 
+    selectedSearchNote?.let { detailItem ->
+        NoteDetailDialog(
+            item = detailItem,
+            onDismiss = { selectedSearchNote = null }
+        )
+    }
+
     if (showOverdueDialog) {
         OverdueAlertDialog(
+            nowMs = uiState.nowMs,
             overdueCount = uiState.bento.overdueTasksCount,
+            dueSoonTasks = uiState.dueSoonTasks,
             overdueTasks = uiState.overdueTasks,
             onCompleteTask = { taskId -> onToggleTask(taskId, true) },
             onSnoozeTask = onSnoozeTask,
@@ -477,7 +500,7 @@ private fun PriorityTasksSheet(
 
                 else -> {
                     Column(
-                        modifier = Modifier.animateContentSize(),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (uiState.priorityTasks.isEmpty()) {
@@ -608,6 +631,7 @@ private fun HomeSearchDialog(
     query: String,
     results: List<NoteWithDetails>,
     onQueryChange: (String) -> Unit,
+    onSelectResult: (NoteWithDetails) -> Unit,
     onDismiss: () -> Unit
 ) {
     val strings = StashCopy
@@ -656,29 +680,52 @@ private fun HomeSearchDialog(
                     )
 
                     else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        results.take(5).forEach { item ->
-                            Column(
+                        results.take(6).forEach { item ->
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(StashRadii.Chip))
                                     .background(StashColors.SurfaceMuted)
-                                    .padding(10.dp)
+                                    .clickable(role = Role.Button) { onSelectResult(item) }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = item.note.title.ifBlank { item.note.content.ifBlank { item.note.type.name } },
-                                    style = StashTextStyles.TaskTitle,
-                                    color = StashColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (item.note.content.isNotBlank() && item.note.title.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(StashColors.AccentSoftBg)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
                                     Text(
-                                        text = item.note.content,
-                                        style = StashTextStyles.LabelMuted,
-                                        color = StashColors.TextSecondaryOnAmbient,
+                                        text = if (item.note.type == ItemType.TASK) {
+                                            strings.captureModeTask
+                                        } else {
+                                            strings.captureModeNote
+                                        },
+                                        style = StashTextStyles.MonoMeta,
+                                        color = StashColors.AccentPrimary
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.note.title.ifBlank {
+                                            item.note.content.ifBlank { item.note.type.name }
+                                        },
+                                        style = StashTextStyles.TaskTitle,
+                                        color = StashColors.TextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (item.note.content.isNotBlank() && item.note.title.isNotBlank()) {
+                                        Text(
+                                            text = item.note.content,
+                                            style = StashTextStyles.LabelMuted,
+                                            color = StashColors.TextSecondaryOnAmbient,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -696,7 +743,9 @@ private fun HomeSearchDialog(
 
 @Composable
 private fun OverdueAlertDialog(
+    nowMs: Long,
     overdueCount: Int,
+    dueSoonTasks: List<NoteWithDetails>,
     overdueTasks: List<NoteWithDetails>,
     onCompleteTask: (Long) -> Unit,
     onSnoozeTask: (Long) -> Unit,
@@ -704,50 +753,99 @@ private fun OverdueAlertDialog(
     onDismiss: () -> Unit
 ) {
     val strings = StashCopy
+    val alertCount = (dueSoonTasks.map { it.note.id } + overdueTasks.map { it.note.id }).distinct().size
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = StashColors.SurfaceSolid,
         title = {
             Text(
-                text = if (overdueCount > 0) strings.overdueDialogCountTitle(overdueCount) else strings.overdueDialogEmptyTitle,
+                text = if (alertCount > 0) "${strings.overdueDialogEmptyTitle} ($alertCount)" else strings.overdueDialogEmptyTitle,
                 style = StashTextStyles.ScreenTitle,
                 color = StashColors.TextPrimary
             )
         },
         text = {
-            if (overdueTasks.isEmpty()) {
+            if (dueSoonTasks.isEmpty() && overdueTasks.isEmpty()) {
                 Text(
                     text = if (overdueCount > 0) {
                         strings.overdueSummaryMany(overdueCount)
                     } else {
-                        strings.overdueAllClear
+                        strings.bellAllClear
                     },
                     style = StashTextStyles.BodyText,
                     color = StashColors.TextSecondaryOnAmbient
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    overdueTasks.forEach { item ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(StashRadii.Chip))
-                                .background(StashColors.StatusOverdueSoftBg)
-                                .padding(10.dp)
-                        ) {
-                            Text(
-                                text = item.note.title.ifBlank { item.note.content },
-                                style = StashTextStyles.TaskTitle,
-                                color = StashColors.TextPrimary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { onCompleteTask(item.note.id) }) {
-                                    Text(strings.markDone, color = StashColors.AccentPrimary)
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (dueSoonTasks.isNotEmpty()) {
+                        Text(
+                            text = strings.bellDueSoonSection,
+                            style = StashTextStyles.LabelMuted,
+                            color = StashColors.TextSecondaryOnAmbient
+                        )
+                        dueSoonTasks.forEach { item ->
+                            val dueAt = item.note.dueAt
+                            val isPastDue = dueAt != null && dueAt < nowMs
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(StashRadii.Chip))
+                                    .background(
+                                        if (isPastDue) StashColors.StatusOverdueSoftBg else StashColors.StatusWarningSoftBg
+                                    )
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = item.note.title.ifBlank { item.note.content },
+                                    style = StashTextStyles.TaskTitle,
+                                    color = StashColors.TextPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (dueAt != null) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    TaskDeadlineBadge(dueAt = dueAt, nowMs = nowMs)
                                 }
-                                TextButton(onClick = { onSnoozeTask(item.note.id) }) {
-                                    Text(strings.snooze3Days, color = StashColors.StatusOverdueText)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { onCompleteTask(item.note.id) }) {
+                                        Text(strings.markDone, color = StashColors.AccentPrimary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (overdueTasks.isNotEmpty()) {
+                        Text(
+                            text = strings.bellOverdueSection,
+                            style = StashTextStyles.LabelMuted,
+                            color = StashColors.TextSecondaryOnAmbient
+                        )
+                        overdueTasks.forEach { item ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(StashRadii.Chip))
+                                    .background(StashColors.StatusOverdueSoftBg)
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = item.note.title.ifBlank { item.note.content },
+                                    style = StashTextStyles.TaskTitle,
+                                    color = StashColors.TextPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { onCompleteTask(item.note.id) }) {
+                                        Text(strings.markDone, color = StashColors.AccentPrimary)
+                                    }
+                                    TextButton(onClick = { onSnoozeTask(item.note.id) }) {
+                                        Text(strings.snooze3Days, color = StashColors.StatusOverdueText)
+                                    }
                                 }
                             }
                         }

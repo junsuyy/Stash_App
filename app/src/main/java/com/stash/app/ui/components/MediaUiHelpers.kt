@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
+import android.util.LruCache
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.annotation.DrawableRes
@@ -111,8 +112,24 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+private object BitmapMemoryCache {
+    private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun get(key: String): Bitmap? = cache.get(key)
+
+    fun put(key: String, bitmap: Bitmap) {
+        if (bitmap.byteCount <= 8 * 1024 * 1024) {
+            cache.put(key, bitmap)
+        }
+    }
+}
+
 fun decodeSampledBitmap(file: File, reqSizePx: Int): Bitmap? {
     if (!file.exists()) return null
+    val cacheKey = "${file.absolutePath}@${reqSizePx}@${file.lastModified()}"
+    BitmapMemoryCache.get(cacheKey)?.let { return it }
     return runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
@@ -126,7 +143,9 @@ fun decodeSampledBitmap(file: File, reqSizePx: Int): Bitmap? {
         BitmapFactory.decodeFile(
             file.absolutePath,
             BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
-        )
+        )?.also { decoded ->
+            BitmapMemoryCache.put(cacheKey, decoded)
+        }
     }.getOrNull()
 }
 

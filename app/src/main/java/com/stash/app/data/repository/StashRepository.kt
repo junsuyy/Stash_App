@@ -218,6 +218,12 @@ class StashRepository(
         }
     }
 
+    suspend fun clearCompletedTasks() {
+        val completed = noteDao.observeTasks().firstOrNull().orEmpty()
+            .filter { it.note.isCompleted }
+        completed.forEach { deleteNote(it.note.id) }
+    }
+
     suspend fun addSubTask(noteId: Long, title: String, sortOrder: Int = 0): Long {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return -1L

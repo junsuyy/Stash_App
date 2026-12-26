@@ -175,23 +175,19 @@ private fun TasksWidgetContent(
                     .clickable(openAppAction),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Image(
+                    provider = ImageProvider(R.drawable.ic_stash_logo),
+                    contentDescription = "Stash",
+                    modifier = GlanceModifier.size(18.dp)
+                )
+                Spacer(modifier = GlanceModifier.width(6.dp))
                 Text(
-                    text = "Stash",
+                    text = strings.tabTasks,
                     maxLines = 1,
                     style = TextStyle(
                         color = ColorProvider(palette.textPrimary),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
-                    )
-                )
-                Spacer(modifier = GlanceModifier.width(5.dp))
-                Text(
-                    text = strings.tabTasks,
-                    maxLines = 1,
-                    style = TextStyle(
-                        color = ColorProvider(palette.accentPrimary),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
                     )
                 )
             }

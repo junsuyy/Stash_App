@@ -123,6 +123,13 @@ class TasksViewModel(
         }
     }
 
+    fun clearCompletedTasks() {
+        viewModelScope.launch {
+            runCatching { repository.clearCompletedTasks() }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errDeleteTask }
+        }
+    }
+
     fun toggleSubTaskCompleted(subTaskId: Long, completed: Boolean) {
         viewModelScope.launch {
             runCatching { repository.toggleSubTaskCompleted(subTaskId, completed) }

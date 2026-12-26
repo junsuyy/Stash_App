@@ -90,6 +90,7 @@ fun TasksScreen(
     onToggleTask: (Long, Boolean) -> Unit,
     onSnoozeTask: (Long) -> Unit,
     onDeleteTask: (Long) -> Unit,
+    onClearCompleted: () -> Unit,
     onToggleSubTask: (Long, Boolean) -> Unit,
     onAddSubTask: (Long, String, Int) -> Unit,
     onDeleteSubTask: (Long) -> Unit,
@@ -101,6 +102,7 @@ fun TasksScreen(
     val strings = StashCopy
     var showAddCategoryDialog by rememberSaveable { mutableStateOf(false) }
     var showCompleted by rememberSaveable { mutableStateOf(false) }
+    var showCompletedHistory by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteTask by remember { mutableStateOf<NoteWithDetails?>(null) }
 
     Column(
@@ -129,29 +131,51 @@ fun TasksScreen(
                 )
             }
 
-            val addChipShape = RoundedCornerShape(StashRadii.Chip)
             Row(
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 44.dp)
-                    .clip(addChipShape)
-                    .background(StashColors.SurfaceGlassStrong, addChipShape)
-                    .border(BorderStroke(1.dp, StashColors.BorderGlass), addChipShape)
-                    .clickable(role = Role.Button) { showAddCategoryDialog = true }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_tag_rounded),
-                    contentDescription = null,
-                    tint = StashColors.AccentPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = strings.category,
-                    style = StashTextStyles.LabelMuted,
-                    color = StashColors.AccentPrimary
-                )
+                val addChipShape = RoundedCornerShape(StashRadii.Chip)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(addChipShape)
+                        .background(StashColors.SurfaceGlassStrong, addChipShape)
+                        .border(BorderStroke(1.dp, StashColors.BorderGlass), addChipShape)
+                        .clickable(role = Role.Button) { showCompletedHistory = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_history_rounded),
+                        contentDescription = strings.completedHistoryA11y,
+                        tint = StashColors.AccentPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clip(addChipShape)
+                        .background(StashColors.SurfaceGlassStrong, addChipShape)
+                        .border(BorderStroke(1.dp, StashColors.BorderGlass), addChipShape)
+                        .clickable(role = Role.Button) { showAddCategoryDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_tag_rounded),
+                        contentDescription = null,
+                        tint = StashColors.AccentPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.category,
+                        style = StashTextStyles.LabelMuted,
+                        color = StashColors.AccentPrimary
+                    )
+                }
             }
         }
 
@@ -349,6 +373,15 @@ fun TasksScreen(
         }
     }
 
+    if (showCompletedHistory) {
+        CompletedHistoryDialog(
+            completedTasks = uiState.completedTasks,
+            onToggleTask = onToggleTask,
+            onClearCompleted = onClearCompleted,
+            onDismiss = { showCompletedHistory = false }
+        )
+    }
+
     if (showAddCategoryDialog) {
         CategoryEditorDialog(
             dialogTitle = strings.addCategoryTitle,
@@ -504,7 +537,7 @@ private fun TaskDetailCard(
             if (isOverdue) StashColors.StatusOverdue.copy(alpha = 0.35f) else StashColors.BorderSubtle
         )
     ) {
-        Column(modifier = Modifier.animateContentSize(tween(180)).padding(14.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             val strings = StashCopy
             val displayTitle = note.title.ifBlank { note.content }
             val titleColor = animatedTaskTitleColor(note.isCompleted)

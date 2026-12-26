@@ -31,6 +31,7 @@ data class HomeUiState(
     val streakDays: Int = 0,
     val priorityTasks: List<NoteWithDetails> = emptyList(),
     val recentCompletedTasks: List<NoteWithDetails> = emptyList(),
+    val dueSoonTasks: List<NoteWithDetails> = emptyList(),
     val overdueTasks: List<NoteWithDetails> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val nowMs: Long = System.currentTimeMillis(),
@@ -84,6 +85,13 @@ class HomeViewModel(
             nowMs = nowMs
         )
         scheduleNextExpiry(recentCompletedAll)
+        val deadlineCutoffMs = StashRepository.endOfLocalDayMillis(LocalDate.now().plusDays(1))
+        val dueSoon = bundle.allTasks
+            .filter { item ->
+                val due = item.note.dueAt
+                !item.note.isCompleted && due != null && due <= deadlineCutoffMs
+            }
+            .sortedBy { it.note.dueAt }
         val overdue = bundle.allTasks.filter {
             !it.note.isCompleted && (nowMs - it.note.createdAt) >= StashRepository.OVERDUE_AGE_MS
         }
@@ -95,6 +103,7 @@ class HomeViewModel(
             streakDays = streakDays,
             priorityTasks = pending.take(3),
             recentCompletedTasks = recentCompletedAll.take(5),
+            dueSoonTasks = dueSoon,
             overdueTasks = overdue,
             categories = bundle.categories,
             nowMs = nowMs,

@@ -11,15 +11,37 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -39,9 +61,12 @@ import com.stash.app.ui.profile.ProfileScreen
 import com.stash.app.ui.profile.ProfileViewModel
 import com.stash.app.ui.tasks.TasksScreen
 import com.stash.app.ui.tasks.TasksViewModel
+import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashTextStyles
 import com.stash.app.ui.theme.StashTheme
 import com.stash.app.worker.NotificationHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -85,8 +110,26 @@ class MainActivity : ComponentActivity() {
                 var selectedTab by rememberSaveable { mutableStateOf(StashTab.HOME) }
                 var showQuickCapture by rememberSaveable { mutableStateOf(false) }
                 var quickCaptureInitialIsTask by rememberSaveable { mutableStateOf(false) }
+                var showSplash by rememberSaveable { mutableStateOf(true) }
                 val openNotesOnShare by container.openNotesOnShareSignal.collectAsStateWithLifecycle()
                 val openTaskCapture by container.openTaskCaptureSignal.collectAsStateWithLifecycle()
+                val pagerState = rememberPagerState(
+                    initialPage = selectedTab.ordinal,
+                    pageCount = { StashTab.entries.size }
+                )
+
+                LaunchedEffect(Unit) {
+                    if (showSplash) {
+                        delay(650L)
+                        showSplash = false
+                    }
+                }
+
+                LaunchedEffect(selectedTab) {
+                    if (pagerState.currentPage != selectedTab.ordinal) {
+                        pagerState.scrollToPage(selectedTab.ordinal)
+                    }
+                }
 
                 LaunchedEffect(openNotesOnShare) {
                     if (openNotesOnShare) {
@@ -109,80 +152,88 @@ class MainActivity : ComponentActivity() {
                 }
 
                 AmbientMeshBackground {
-                    when (selectedTab) {
-                        StashTab.HOME -> {
-                            val homeViewModel: HomeViewModel = viewModel(
-                                factory = HomeViewModel.factory(repository)
-                            )
-                            val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
-                            TabResumeRefreshEffect(homeViewModel::refreshTimeWindow)
-                            HomeScreen(
-                                uiState = homeState,
-                                onToggleTask = homeViewModel::toggleTaskCompleted,
-                                onSnoozeTask = homeViewModel::snoozeTaskThreeDays,
-                                onSearchQueryChange = homeViewModel::updateSearchQuery,
-                                onNavigateTab = { nextTab -> selectedTab = nextTab },
-                                onSelectHeatmapDate = homeViewModel::selectHeatmapDate,
-                                onOpenQuickCapture = { openCapture(isTask = true) },
-                                onClearError = homeViewModel::clearError
-                            )
-                        }
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = false,
+                        beyondViewportPageCount = 3,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        when (StashTab.entries[page]) {
+                            StashTab.HOME -> {
+                                val homeViewModel: HomeViewModel = viewModel(
+                                    factory = HomeViewModel.factory(repository)
+                                )
+                                val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+                                TabResumeRefreshEffect(homeViewModel::refreshTimeWindow)
+                                HomeScreen(
+                                    uiState = homeState,
+                                    onToggleTask = homeViewModel::toggleTaskCompleted,
+                                    onSnoozeTask = homeViewModel::snoozeTaskThreeDays,
+                                    onSearchQueryChange = homeViewModel::updateSearchQuery,
+                                    onNavigateTab = { nextTab -> selectedTab = nextTab },
+                                    onSelectHeatmapDate = homeViewModel::selectHeatmapDate,
+                                    onOpenQuickCapture = { openCapture(isTask = true) },
+                                    onClearError = homeViewModel::clearError
+                                )
+                            }
 
-                        StashTab.TASKS -> {
-                            val tasksViewModel: TasksViewModel = viewModel(
-                                factory = TasksViewModel.factory(repository)
-                            )
-                            val tasksState by tasksViewModel.uiState.collectAsStateWithLifecycle()
-                            TabResumeRefreshEffect(tasksViewModel::refreshTimeWindow)
-                            TasksScreen(
-                                uiState = tasksState,
-                                onSelectCategory = tasksViewModel::selectCategory,
-                                onToggleTask = tasksViewModel::toggleTaskCompleted,
-                                onSnoozeTask = tasksViewModel::snoozeTaskThreeDays,
-                                onDeleteTask = tasksViewModel::deleteTask,
-                                onToggleSubTask = tasksViewModel::toggleSubTaskCompleted,
-                                onAddSubTask = tasksViewModel::addSubTask,
-                                onDeleteSubTask = tasksViewModel::deleteSubTask,
-                                onAddCategory = tasksViewModel::addCategory,
-                                onOpenQuickCapture = { openCapture(isTask = true) },
-                                onClearError = tasksViewModel::clearError
-                            )
-                        }
+                            StashTab.TASKS -> {
+                                val tasksViewModel: TasksViewModel = viewModel(
+                                    factory = TasksViewModel.factory(repository)
+                                )
+                                val tasksState by tasksViewModel.uiState.collectAsStateWithLifecycle()
+                                TabResumeRefreshEffect(tasksViewModel::refreshTimeWindow)
+                                TasksScreen(
+                                    uiState = tasksState,
+                                    onSelectCategory = tasksViewModel::selectCategory,
+                                    onToggleTask = tasksViewModel::toggleTaskCompleted,
+                                    onSnoozeTask = tasksViewModel::snoozeTaskThreeDays,
+                                    onDeleteTask = tasksViewModel::deleteTask,
+                                    onClearCompleted = tasksViewModel::clearCompletedTasks,
+                                    onToggleSubTask = tasksViewModel::toggleSubTaskCompleted,
+                                    onAddSubTask = tasksViewModel::addSubTask,
+                                    onDeleteSubTask = tasksViewModel::deleteSubTask,
+                                    onAddCategory = tasksViewModel::addCategory,
+                                    onOpenQuickCapture = { openCapture(isTask = true) },
+                                    onClearError = tasksViewModel::clearError
+                                )
+                            }
 
-                        StashTab.NOTES -> {
-                            val notesViewModel: NotesViewModel = viewModel(
-                                factory = NotesViewModel.factory(repository)
-                            )
-                            val notesState by notesViewModel.uiState.collectAsStateWithLifecycle()
-                            NotesScreen(
-                                uiState = notesState,
-                                onFilterChange = notesViewModel::setFilter,
-                                onSearchQueryChange = notesViewModel::updateSearchQuery,
-                                onDeleteNote = notesViewModel::deleteNote,
-                                onOpenQuickCapture = { openCapture(isTask = false) },
-                                onClearError = notesViewModel::clearError
-                            )
-                        }
+                            StashTab.NOTES -> {
+                                val notesViewModel: NotesViewModel = viewModel(
+                                    factory = NotesViewModel.factory(repository)
+                                )
+                                val notesState by notesViewModel.uiState.collectAsStateWithLifecycle()
+                                NotesScreen(
+                                    uiState = notesState,
+                                    onFilterChange = notesViewModel::setFilter,
+                                    onSearchQueryChange = notesViewModel::updateSearchQuery,
+                                    onDeleteNote = notesViewModel::deleteNote,
+                                    onOpenQuickCapture = { openCapture(isTask = false) },
+                                    onClearError = notesViewModel::clearError
+                                )
+                            }
 
-                        StashTab.PROFILE -> {
-                            val profileViewModel: ProfileViewModel = viewModel(
-                                factory = ProfileViewModel.factory(repository)
-                            )
-                            val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
-                            TabResumeRefreshEffect(profileViewModel::refreshTimeWindow)
-                            ProfileScreen(
-                                uiState = profileState,
-                                onUpdateName = profileViewModel::updateName,
-                                onUpdateAvatar = profileViewModel::updateAvatar,
-                                onUpdateNotifications = profileViewModel::updateNotificationSettings,
-                                onUpdateThemeMode = profileViewModel::updateThemeMode,
-                                onUpdateLanguage = profileViewModel::updateLanguage,
-                                onAddCategory = profileViewModel::addCategory,
-                                onUpdateCategory = profileViewModel::updateCategory,
-                                onDeleteCategory = profileViewModel::deleteCategory,
-                                onSelectHeatmapDate = profileViewModel::selectHeatmapDate,
-                                onClearError = profileViewModel::clearError
-                            )
+                            StashTab.PROFILE -> {
+                                val profileViewModel: ProfileViewModel = viewModel(
+                                    factory = ProfileViewModel.factory(repository)
+                                )
+                                val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
+                                TabResumeRefreshEffect(profileViewModel::refreshTimeWindow)
+                                ProfileScreen(
+                                    uiState = profileState,
+                                    onUpdateName = profileViewModel::updateName,
+                                    onUpdateAvatar = profileViewModel::updateAvatar,
+                                    onUpdateNotifications = profileViewModel::updateNotificationSettings,
+                                    onUpdateThemeMode = profileViewModel::updateThemeMode,
+                                    onUpdateLanguage = profileViewModel::updateLanguage,
+                                    onAddCategory = profileViewModel::addCategory,
+                                    onUpdateCategory = profileViewModel::updateCategory,
+                                    onDeleteCategory = profileViewModel::deleteCategory,
+                                    onSelectHeatmapDate = profileViewModel::selectHeatmapDate,
+                                    onClearError = profileViewModel::clearError
+                                )
+                            }
                         }
                     }
 
@@ -231,6 +282,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
+                    }
+
+                    AnimatedVisibility(
+                        visible = showSplash,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(260))
+                    ) {
+                        StashSplashOverlay()
                     }
                 }
             }
@@ -300,6 +359,49 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_OPEN_TASK_CAPTURE = "com.stash.app.action.OPEN_TASK_CAPTURE"
+    }
+}
+
+@Composable
+private fun StashSplashOverlay() {
+    val logoScale = remember { Animatable(0.82f) }
+    val contentAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        launch {
+            logoScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+        contentAlpha.animateTo(1f, animationSpec = tween(durationMillis = 280))
+    }
+
+    AmbientMeshBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(contentAlpha.value),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.ic_stash_logo),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(72.dp)
+                    .scale(logoScale.value)
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Stash",
+                style = StashTextStyles.ScreenTitle,
+                color = StashColors.TextPrimary
+            )
+        }
     }
 }
 
