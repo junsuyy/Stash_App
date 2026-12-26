@@ -64,6 +64,7 @@ import com.stash.app.ui.components.DayDetailSheet
 import com.stash.app.ui.components.EmptyStatePanel
 import com.stash.app.ui.components.StashTab
 import com.stash.app.ui.components.TaskAgeBadge
+import com.stash.app.ui.components.TaskDeadlineBadge
 import com.stash.app.ui.components.animatedTaskTitleColor
 import com.stash.app.ui.components.decodeSampledBitmap
 import com.stash.app.ui.theme.StashColors
@@ -593,6 +594,9 @@ private fun PriorityTaskRow(
 
                 if (!note.isCompleted) {
                     TaskAgeBadge(createdAt = note.createdAt, nowMs = nowMs)
+                    note.dueAt?.let { dueAt ->
+                        TaskDeadlineBadge(dueAt = dueAt, nowMs = nowMs)
+                    }
                 }
             }
         }

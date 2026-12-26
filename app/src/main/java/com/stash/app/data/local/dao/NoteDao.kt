@@ -150,6 +150,19 @@ interface NoteDao {
     )
     suspend fun getUnnotifiedOverdueTasks(overdueCutoffMs: Long, nowMs: Long): List<NoteEntity>
 
+    @Query(
+        """
+        SELECT * FROM notes
+        WHERE type = 'TASK'
+          AND isCompleted = 0
+          AND dueAt IS NOT NULL
+          AND deadlineNotified = 0
+          AND dueAt > :nowMs
+          AND dueAt <= :reminderCutoffMs
+        """
+    )
+    suspend fun getUnnotifiedDeadlineTasks(nowMs: Long, reminderCutoffMs: Long): List<NoteEntity>
+
     @Query("SELECT * FROM notes WHERE id = :id LIMIT 1")
     suspend fun getNoteById(id: Long): NoteEntity?
 
@@ -173,6 +186,9 @@ interface NoteDao {
 
     @Query("UPDATE notes SET overdueNotified = 1 WHERE id = :taskId")
     suspend fun markOverdueNotified(taskId: Long)
+
+    @Query("UPDATE notes SET deadlineNotified = 1 WHERE id = :taskId")
+    suspend fun markDeadlineNotified(taskId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSubTask(subTask: SubTaskEntity): Long

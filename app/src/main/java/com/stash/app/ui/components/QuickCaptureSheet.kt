@@ -46,13 +46,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -88,6 +94,11 @@ import com.stash.app.ui.theme.StashStrings
 import com.stash.app.ui.theme.StashTextStyles
 import kotlinx.coroutines.delay
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private enum class CaptureMode {
@@ -119,6 +130,7 @@ fun QuickCaptureSheet(
         mediaDrafts: List<MediaDraft>,
         categoryId: Long?,
         subTaskTitles: List<String>,
+        dueAt: Long?,
         onResult: (Boolean) -> Unit
     ) -> Unit
 ) {
@@ -132,6 +144,8 @@ fun QuickCaptureSheet(
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
+    var selectedDueAt by remember { mutableStateOf<Long?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
     var subTaskDraft by remember { mutableStateOf("") }
     val subTasks = remember { mutableStateListOf<String>() }
     val mediaDrafts = remember { mutableStateListOf<MediaDraft>() }
@@ -527,6 +541,55 @@ fun QuickCaptureSheet(
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = strings.deadlineLabel,
+                        style = StashTextStyles.LabelMuted,
+                        color = StashColors.TextSecondaryOnAmbient
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val today = remember { LocalDate.now() }
+                    val todayEndMs = remember(today) { StashRepository.endOfLocalDayMillis(today) }
+                    val tomorrowEndMs = remember(today) {
+                        StashRepository.endOfLocalDayMillis(today.plusDays(1))
+                    }
+                    val customDateLabel = remember(selectedDueAt, todayEndMs, tomorrowEndMs, strings.locale) {
+                        val due = selectedDueAt
+                        if (due != null && due != todayEndMs && due != tomorrowEndMs) {
+                            Instant.ofEpochMilli(due)
+                                .atZone(ZoneId.systemDefault())
+                                .toLocalDate()
+                                .format(DateTimeFormatter.ofPattern("d MMM", strings.locale))
+                        } else {
+                            null
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DeadlinePresetChip(
+                            label = strings.noDeadline,
+                            selected = selectedDueAt == null,
+                            onClick = { selectedDueAt = null }
+                        )
+                        DeadlinePresetChip(
+                            label = strings.today,
+                            selected = selectedDueAt == todayEndMs,
+                            onClick = { selectedDueAt = todayEndMs }
+                        )
+                        DeadlinePresetChip(
+                            label = strings.tomorrowLabel,
+                            selected = selectedDueAt == tomorrowEndMs,
+                            onClick = { selectedDueAt = tomorrowEndMs }
+                        )
+                        DeadlinePresetChip(
+                            label = customDateLabel ?: strings.pickDateLabel,
+                            selected = customDateLabel != null,
+                            onClick = { showDatePicker = true }
+                        )
+                    }
                 }
             }
 
@@ -638,7 +701,8 @@ fun QuickCaptureSheet(
                         content,
                         mediaDrafts.toList(),
                         if (mode == CaptureMode.TASK) selectedCategoryId else null,
-                        if (mode == CaptureMode.TASK) subTasks.toList() else emptyList()
+                        if (mode == CaptureMode.TASK) subTasks.toList() else emptyList(),
+                        if (mode == CaptureMode.TASK) selectedDueAt else null
                     ) { success ->
                         isSaving = false
                         if (success) {
@@ -706,6 +770,88 @@ fun QuickCaptureSheet(
                     }
                 }
             }
+        )
+    }
+
+    if (showDatePicker) {
+        val todayStartUtcMs = remember {
+            LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        }
+        val initialMillis = selectedDueAt?.let { due ->
+            Instant.ofEpochMilli(due)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli()
+        }
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = initialMillis,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                    utcTimeMillis >= todayStartUtcMs
+            }
+        )
+        val pickerColors = DatePickerDefaults.colors(containerColor = StashColors.SurfaceSolid)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            colors = pickerColors,
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { utcMillis ->
+                            val pickedDate = Instant.ofEpochMilli(utcMillis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            selectedDueAt = StashRepository.endOfLocalDayMillis(pickedDate)
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text(strings.save, color = StashColors.AccentPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(strings.cancel, color = StashColors.TextPrimary)
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState, colors = pickerColors)
+        }
+    }
+}
+
+@Composable
+private fun DeadlinePresetChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(StashRadii.Chip)
+    Row(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 44.dp)
+            .clip(shape)
+            .background(
+                if (selected) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
+                shape
+            )
+            .border(
+                BorderStroke(
+                    1.dp,
+                    if (selected) StashColors.AccentPrimary else StashColors.BorderSubtle
+                ),
+                shape
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = StashTextStyles.LabelMuted,
+            color = if (selected) StashColors.AccentPrimary else StashColors.TextPrimary
         )
     }
 }

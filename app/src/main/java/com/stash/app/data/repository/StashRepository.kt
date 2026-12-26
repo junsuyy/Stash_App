@@ -97,6 +97,11 @@ class StashRepository(
     suspend fun getUnnotifiedOverdueTasks(nowMs: Long = System.currentTimeMillis()): List<NoteEntity> =
         noteDao.getUnnotifiedOverdueTasks(nowMs - OVERDUE_AGE_MS, nowMs)
 
+    suspend fun getUnnotifiedDeadlineTasks(
+        nowMs: Long = System.currentTimeMillis(),
+        reminderCutoffMs: Long
+    ): List<NoteEntity> = noteDao.getUnnotifiedDeadlineTasks(nowMs, reminderCutoffMs)
+
     suspend fun saveNote(
         type: ItemType,
         title: String = "",
@@ -105,7 +110,8 @@ class StashRepository(
         internalAudioPath: String? = null,
         mediaDrafts: List<MediaDraft> = emptyList(),
         categoryId: Long? = null,
-        subTaskTitles: List<String> = emptyList()
+        subTaskTitles: List<String> = emptyList(),
+        dueAt: Long? = null
     ): Long {
         val rawDrafts = if (mediaDrafts.isNotEmpty()) {
             mediaDrafts.take(MAX_MEDIA_ATTACHMENTS)
@@ -149,7 +155,8 @@ class StashRepository(
                 content = content.trim(),
                 mediaPath = firstVisualPath,
                 audioPath = firstAudioPath,
-                categoryId = categoryId
+                categoryId = categoryId,
+                dueAt = if (type == ItemType.TASK) dueAt else null
             )
         )
         if (resolvedPaths.isNotEmpty()) {
@@ -192,6 +199,10 @@ class StashRepository(
 
     suspend fun markOverdueNotified(taskId: Long) {
         noteDao.markOverdueNotified(taskId)
+    }
+
+    suspend fun markDeadlineNotified(taskId: Long) {
+        noteDao.markDeadlineNotified(taskId)
     }
 
     suspend fun deleteNote(noteId: Long) {
@@ -278,6 +289,11 @@ class StashRepository(
         const val OVERDUE_AGE_MS: Long = 7L * 24L * 60L * 60L * 1000L
         const val SNOOZE_DURATION_MS: Long = 3L * 24L * 60L * 60L * 1000L
         const val RECENT_COMPLETED_WINDOW_MS: Long = 24L * 60L * 60L * 1000L
+
+        fun endOfLocalDayMillis(
+            date: LocalDate,
+            zoneId: ZoneId = ZoneId.systemDefault()
+        ): Long = date.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L
 
         fun partitionTasksWithHold(
             tasks: List<NoteWithDetails>,

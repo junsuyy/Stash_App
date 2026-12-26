@@ -37,7 +37,9 @@ data class NoteEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null,
     val snoozedUntil: Long? = null,
-    val overdueNotified: Boolean = false
+    val overdueNotified: Boolean = false,
+    val dueAt: Long? = null,
+    val deadlineNotified: Boolean = false
 )
 
 @Entity(

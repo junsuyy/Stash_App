@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onDismiss = { showQuickCapture = false },
-                            onSave = { type, title, content, mediaDrafts, categoryId, subTasks, onResult ->
+                            onSave = { type, title, content, mediaDrafts, categoryId, subTasks, dueAt, onResult ->
                                 container.appScope.launch {
                                     val saved = runCatching {
                                         repository.saveNote(
@@ -220,7 +220,8 @@ class MainActivity : ComponentActivity() {
                                             content = content,
                                             mediaDrafts = mediaDrafts,
                                             categoryId = categoryId,
-                                            subTaskTitles = subTasks
+                                            subTaskTitles = subTasks,
+                                            dueAt = dueAt
                                         )
                                     }.isSuccess
                                     withContext(Dispatchers.Main) {

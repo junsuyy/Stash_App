@@ -7,8 +7,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.stash.app.StashApp
+import com.stash.app.data.repository.StashRepository
 import kotlinx.coroutines.flow.first
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
@@ -35,6 +37,23 @@ class OverdueCheckWorker(
             )
             if (posted) {
                 repository.markOverdueNotified(task.id)
+            }
+        }
+
+        val tomorrowEndMs = StashRepository.endOfLocalDayMillis(LocalDate.now().plusDays(1))
+        val deadlineTasks = repository.getUnnotifiedDeadlineTasks(
+            nowMs = nowMs,
+            reminderCutoffMs = tomorrowEndMs
+        )
+        deadlineTasks.forEach { task ->
+            val posted = NotificationHelper.showDeadlineReminderNotification(
+                context = applicationContext,
+                task = task,
+                nowMs = nowMs,
+                language = profile.language
+            )
+            if (posted) {
+                repository.markDeadlineNotified(task.id)
             }
         }
         return Result.success()

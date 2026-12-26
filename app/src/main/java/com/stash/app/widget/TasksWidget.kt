@@ -41,6 +41,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
@@ -60,8 +61,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class TasksWidget : GlanceAppWidget() {
@@ -271,30 +275,31 @@ private fun TasksWidgetContent(
                     .cornerRadius(12.dp)
                     .background(ColorProvider(palette.surfaceMuted))
                     .clickable(openTaskAction)
-                    .padding(12.dp),
-                contentAlignment = Alignment.CenterStart
+                    .padding(14.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         modifier = GlanceModifier
-                            .size(28.dp)
-                            .cornerRadius(8.dp)
+                            .size(38.dp)
+                            .cornerRadius(12.dp)
                             .background(ColorProvider(palette.accentSoftBg)),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            provider = ImageProvider(R.drawable.ic_task_done_rounded),
+                            provider = ImageProvider(R.drawable.ic_empty_tasks_spark),
                             contentDescription = null,
                             colorFilter = ColorFilter.tint(ColorProvider(palette.accentPrimary)),
-                            modifier = GlanceModifier.size(16.dp)
+                            modifier = GlanceModifier.size(22.dp)
                         )
                     }
-                    Spacer(modifier = GlanceModifier.width(10.dp))
+                    Spacer(modifier = GlanceModifier.height(8.dp))
                     Text(
                         text = strings.widgetAllDone,
                         style = TextStyle(
                             color = ColorProvider(palette.textSecondaryOnAmbient),
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
                         )
                     )
                 }
@@ -306,6 +311,7 @@ private fun TasksWidgetContent(
                         WidgetTaskRow(
                             item = item,
                             nowMs = nowMs,
+                            locale = strings.locale,
                             palette = palette,
                             onOpenApp = openAppAction
                         )
@@ -331,6 +337,7 @@ private fun TasksWidgetContent(
                             WidgetTaskRow(
                                 item = item,
                                 nowMs = nowMs,
+                                locale = strings.locale,
                                 palette = palette,
                                 onOpenApp = openAppAction
                             )
@@ -347,17 +354,37 @@ private fun TasksWidgetContent(
 private fun WidgetTaskRow(
     item: NoteWithDetails,
     nowMs: Long,
+    locale: Locale,
     palette: StashColorPalette,
     onOpenApp: Action
 ) {
     val note = item.note
     val isDone = note.isCompleted
-    val ageDays = TimeUnit.MILLISECONDS.toDays((nowMs - note.createdAt).coerceAtLeast(0L))
-    val ageLabel = if (ageDays >= 7) "${ageDays}d+" else "${ageDays}d"
-    val ageColor = when {
-        ageDays >= 7 -> palette.statusOverdueText
-        ageDays >= 5 -> palette.statusWarningText
-        else -> palette.textSecondaryOnAmbient
+    val dueAt = note.dueAt
+    val meta = if (!isDone) {
+        if (dueAt != null) {
+            val zone = ZoneId.systemDefault()
+            val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+            val dueDate = Instant.ofEpochMilli(dueAt).atZone(zone).toLocalDate()
+            val dateText = dueDate.format(DateTimeFormatter.ofPattern("d MMM", locale))
+            val color = when {
+                dueAt < nowMs || dueDate.isBefore(today) -> palette.statusOverdueText
+                !dueDate.isAfter(today.plusDays(1)) -> palette.statusWarningText
+                else -> palette.accentPrimary
+            }
+            dateText to color
+        } else {
+            val ageDays = TimeUnit.MILLISECONDS.toDays((nowMs - note.createdAt).coerceAtLeast(0L))
+            val ageLabel = if (ageDays >= 7) "${ageDays}d+" else "${ageDays}d"
+            val ageColor = when {
+                ageDays >= 7 -> palette.statusOverdueText
+                ageDays >= 5 -> palette.statusWarningText
+                else -> palette.textSecondaryOnAmbient
+            }
+            ageLabel to ageColor
+        }
+    } else {
+        null
     }
 
     Row(
@@ -441,13 +468,13 @@ private fun WidgetTaskRow(
                 .clickable(onOpenApp)
         )
 
-        if (!isDone) {
+        if (meta != null) {
             Spacer(modifier = GlanceModifier.width(6.dp))
 
             Text(
-                text = ageLabel,
+                text = meta.first,
                 style = TextStyle(
-                    color = ColorProvider(ageColor),
+                    color = ColorProvider(meta.second),
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Medium

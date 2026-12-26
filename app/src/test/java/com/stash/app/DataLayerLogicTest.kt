@@ -212,4 +212,12 @@ class DataLayerLogicTest {
         )
         assertEquals(5, StashRepository.MAX_MEDIA_ATTACHMENTS)
     }
+
+    @Test
+    fun endOfLocalDayMillisTargetsLastMillisecondOfDate() {
+        val date = LocalDate.of(2026, 12, 27)
+        val endMs = StashRepository.endOfLocalDayMillis(date, ZoneOffset.UTC)
+        val nextStartMs = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        assertEquals(nextStartMs - 1L, endMs)
+    }
 }

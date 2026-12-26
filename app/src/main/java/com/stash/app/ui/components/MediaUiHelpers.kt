@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,6 +83,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,7 @@ import com.stash.app.R
 import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.ItemType
 import com.stash.app.data.local.NoteMediaEntity
+import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.ui.theme.StashColors
 import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
@@ -102,6 +105,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URLConnection
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -215,6 +221,46 @@ fun TaskAgeBadge(
     ) {
         Text(
             text = ageText,
+            style = StashTextStyles.MonoMeta,
+            color = badgeFg
+        )
+    }
+}
+
+@Composable
+fun TaskDeadlineBadge(
+    dueAt: Long,
+    nowMs: Long,
+    modifier: Modifier = Modifier,
+    defaultBg: Color = StashColors.SurfaceSolid
+) {
+    val strings = StashCopy
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    val dueDate = Instant.ofEpochMilli(dueAt).atZone(zone).toLocalDate()
+    val formattedDate = remember(dueDate, strings.locale) {
+        dueDate.format(DateTimeFormatter.ofPattern("d MMM", strings.locale))
+    }
+    val label = when {
+        dueDate == today -> strings.dueTodayBadge
+        dueDate == today.plusDays(1) -> strings.dueTomorrowBadge
+        else -> strings.dueDateBadge(formattedDate)
+    }
+    val (badgeBg, badgeFg) = when {
+        dueAt < nowMs || dueDate.isBefore(today) ->
+            StashColors.StatusOverdueSoftBg to StashColors.StatusOverdueText
+        !dueDate.isAfter(today.plusDays(1)) ->
+            StashColors.StatusWarningSoftBg to StashColors.StatusWarningText
+        else -> defaultBg to StashColors.AccentPrimary
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(StashRadii.Chip))
+            .background(badgeBg)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = label,
             style = StashTextStyles.MonoMeta,
             color = badgeFg
         )
@@ -1050,6 +1096,7 @@ fun EmptyStatePanel(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    centered: Boolean = false,
     containerColor: Color = StashColors.SurfaceSolid,
     primaryActionLabel: String? = null,
     onPrimaryAction: (() -> Unit)? = null,
@@ -1061,6 +1108,62 @@ fun EmptyStatePanel(
         shape = RoundedCornerShape(StashRadii.TaskCard),
         color = containerColor
     ) {
+        if (centered) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(StashColors.AccentSoftBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = null,
+                        tint = StashColors.AccentPrimary,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = title,
+                    style = StashTextStyles.TaskTitle,
+                    color = StashColors.TextPrimary,
+                    textAlign = TextAlign.Center
+                )
+                if (subtitle != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = subtitle,
+                        style = StashTextStyles.BodyText,
+                        color = StashColors.TextSecondaryOnAmbient,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                val hasActions = (primaryActionLabel != null && onPrimaryAction != null) ||
+                    (secondaryActionLabel != null && onSecondaryAction != null)
+                if (hasActions) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    EmptyStateActions(
+                        primaryActionLabel = primaryActionLabel,
+                        onPrimaryAction = onPrimaryAction,
+                        secondaryActionLabel = secondaryActionLabel,
+                        onSecondaryAction = onSecondaryAction,
+                        centered = true
+                    )
+                }
+            }
+            return@Surface
+        }
+
         Column(modifier = Modifier.padding(if (subtitle != null) 18.dp else 14.dp)) {
             Row(
                 verticalAlignment = if (subtitle != null) Alignment.Top else Alignment.CenterVertically
@@ -1104,32 +1207,181 @@ fun EmptyStatePanel(
                 (secondaryActionLabel != null && onSecondaryAction != null)
             if (hasActions) {
                 Spacer(modifier = Modifier.height(10.dp))
-                FlowRow(
-                    modifier = Modifier.padding(start = 56.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                EmptyStateActions(
+                    primaryActionLabel = primaryActionLabel,
+                    onPrimaryAction = onPrimaryAction,
+                    secondaryActionLabel = secondaryActionLabel,
+                    onSecondaryAction = onSecondaryAction,
+                    centered = false,
+                    modifier = Modifier.padding(start = 56.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmptyStateActions(
+    primaryActionLabel: String?,
+    onPrimaryAction: (() -> Unit)?,
+    secondaryActionLabel: String?,
+    onSecondaryAction: (() -> Unit)?,
+    centered: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val horizontalPad = if (centered) 12.dp else 8.dp
+    val arrangement = if (centered) {
+        Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+    } else {
+        Arrangement.spacedBy(8.dp)
+    }
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = arrangement,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (secondaryActionLabel != null && onSecondaryAction != null) {
+            TextButton(
+                onClick = onSecondaryAction,
+                contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 6.dp)
+            ) {
+                Text(
+                    text = secondaryActionLabel,
+                    style = StashTextStyles.LabelMuted,
+                    color = StashColors.AccentPrimary
+                )
+            }
+        }
+        if (primaryActionLabel != null && onPrimaryAction != null) {
+            TextButton(
+                onClick = onPrimaryAction,
+                contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 6.dp)
+            ) {
+                Text(
+                    text = primaryActionLabel,
+                    style = StashTextStyles.LabelMuted,
+                    color = StashColors.AccentPrimary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun NoteDetailDialog(
+    item: NoteWithDetails,
+    onDismiss: () -> Unit
+) {
+    val strings = StashCopy
+    val note = item.note
+    val formatter = remember(strings.locale) {
+        DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", strings.locale)
+    }
+    val formattedDate = remember(note.createdAt, strings.locale) {
+        Instant.ofEpochMilli(note.createdAt).atZone(ZoneId.systemDefault()).format(formatter)
+    }
+    val orderedMedia = remember(item.mediaItems, note.mediaPath, note.audioPath) {
+        item.orderedMediaItems()
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 680.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = StashColors.SurfaceSolid,
+            border = BorderStroke(1.dp, StashColors.BorderGlass)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (secondaryActionLabel != null && onSecondaryAction != null) {
-                        TextButton(
-                            onClick = onSecondaryAction,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(StashRadii.Chip))
+                                .background(StashColors.AccentSoftBg)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = secondaryActionLabel,
-                                style = StashTextStyles.LabelMuted,
+                                text = note.type.name,
+                                style = StashTextStyles.MonoMeta,
                                 color = StashColors.AccentPrimary
                             )
                         }
+                        Text(
+                            text = formattedDate,
+                            style = StashTextStyles.MonoMeta,
+                            color = StashColors.TextSecondaryOnAmbient,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    if (primaryActionLabel != null && onPrimaryAction != null) {
-                        TextButton(
-                            onClick = onPrimaryAction,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = primaryActionLabel,
-                                style = StashTextStyles.LabelMuted,
-                                color = StashColors.AccentPrimary
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_close_rounded),
+                            contentDescription = strings.close,
+                            tint = StashColors.TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item.category?.let { category ->
+                        CategoryBadgeChip(
+                            category = category,
+                            backgroundColor = StashColors.SurfaceMuted
+                        )
+                    }
+
+                    if (note.title.isNotBlank()) {
+                        Text(
+                            text = note.title,
+                            style = StashTextStyles.ScreenTitle,
+                            color = StashColors.TextPrimary
+                        )
+                    }
+
+                    if (note.content.isNotBlank()) {
+                        Text(
+                            text = note.content,
+                            style = StashTextStyles.BodyText,
+                            color = StashColors.TextPrimary
+                        )
+                    }
+
+                    orderedMedia.forEach { media ->
+                        if (media.type == ItemType.AUDIO) {
+                            AudioMiniPlayer(audioPath = media.filePath)
+                        } else {
+                            MediaAttachmentCard(
+                                mediaPath = media.filePath,
+                                itemType = media.type
                             )
                         }
                     }

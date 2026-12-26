@@ -20,6 +20,9 @@ import com.stash.app.data.prefs.AppLanguage
 import com.stash.app.ui.theme.stringsFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 object NotificationHelper {
@@ -59,14 +62,60 @@ object NotificationHelper {
         nowMs: Long,
         language: AppLanguage = AppLanguage.EN
     ): Boolean {
+        val strings = stringsFor(language)
+        val ageDays = TimeUnit.MILLISECONDS.toDays((nowMs - task.createdAt).coerceAtLeast(0L))
+        return postTaskNotification(
+            context = context,
+            task = task,
+            notificationId = task.id.toInt(),
+            smallIconRes = R.drawable.ic_hourglass_rounded,
+            title = strings.notifOverdueTitle(ageDays),
+            includeSnooze = true,
+            language = language
+        )
+    }
+
+    fun showDeadlineReminderNotification(
+        context: Context,
+        task: NoteEntity,
+        nowMs: Long,
+        language: AppLanguage = AppLanguage.EN
+    ): Boolean {
+        val dueAt = task.dueAt ?: return false
+        val strings = stringsFor(language)
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        val dueDate = Instant.ofEpochMilli(dueAt).atZone(zone).toLocalDate()
+        val notifTitle = if (!dueDate.isAfter(today)) {
+            strings.notifDeadlineTodayTitle
+        } else {
+            strings.notifDeadlineTomorrowTitle
+        }
+        return postTaskNotification(
+            context = context,
+            task = task,
+            notificationId = task.id.toInt() + DEADLINE_NOTIF_OFFSET,
+            smallIconRes = R.drawable.ic_calendar_rounded,
+            title = notifTitle,
+            includeSnooze = false,
+            language = language
+        )
+    }
+
+    private fun postTaskNotification(
+        context: Context,
+        task: NoteEntity,
+        notificationId: Int,
+        smallIconRes: Int,
+        title: String,
+        includeSnooze: Boolean,
+        language: AppLanguage
+    ): Boolean {
         if (!hasNotificationPermission(context)) return false
         val strings = stringsFor(language)
         ensureChannel(context, language)
 
-        val ageDays = TimeUnit.MILLISECONDS.toDays((nowMs - task.createdAt).coerceAtLeast(0L))
         val taskTitle = task.title.ifBlank { task.content.ifBlank { strings.notifFallbackTask } }
-        val notificationId = task.id.toInt()
-
         val openAppIntent = PendingIntent.getActivity(
             context,
             notificationId,
@@ -75,7 +124,6 @@ object NotificationHelper {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
         val completeIntent = actionPendingIntent(
             context = context,
             action = ACTION_COMPLETE_TASK,
@@ -83,23 +131,24 @@ object NotificationHelper {
             requestCode = notificationId * 10 + 1
         )
 
-        val snoozeIntent = actionPendingIntent(
-            context = context,
-            action = ACTION_SNOOZE_TASK,
-            taskId = task.id,
-            requestCode = notificationId * 10 + 2
-        )
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_hourglass_rounded)
-            .setContentTitle(strings.notifOverdueTitle(ageDays))
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(smallIconRes)
+            .setContentTitle(title)
             .setContentText(taskTitle)
             .setStyle(NotificationCompat.BigTextStyle().bigText(taskTitle))
             .setContentIntent(openAppIntent)
             .setAutoCancel(true)
             .addAction(0, strings.markDone, completeIntent)
-            .addAction(0, strings.snooze3Days, snoozeIntent)
-            .build()
+
+        if (includeSnooze) {
+            val snoozeIntent = actionPendingIntent(
+                context = context,
+                action = ACTION_SNOOZE_TASK,
+                taskId = task.id,
+                requestCode = notificationId * 10 + 2
+            )
+            builder.addAction(0, strings.snooze3Days, snoozeIntent)
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ActivityCompat.checkSelfPermission(
@@ -111,7 +160,7 @@ object NotificationHelper {
         }
 
         return try {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
             true
         } catch (_: SecurityException) {
             false
@@ -119,8 +168,12 @@ object NotificationHelper {
     }
 
     fun cancelTaskNotification(context: Context, taskId: Long) {
-        NotificationManagerCompat.from(context.applicationContext).cancel(taskId.toInt())
+        val manager = NotificationManagerCompat.from(context.applicationContext)
+        manager.cancel(taskId.toInt())
+        manager.cancel(taskId.toInt() + DEADLINE_NOTIF_OFFSET)
     }
+
+    private const val DEADLINE_NOTIF_OFFSET = 1_000_000
 
     private fun actionPendingIntent(
         context: Context,

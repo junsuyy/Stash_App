@@ -76,6 +76,7 @@ import com.stash.app.ui.components.EmptyStatePanel
 import com.stash.app.ui.components.ErrorBanner
 import com.stash.app.ui.components.MediaAttachmentList
 import com.stash.app.ui.components.TaskAgeBadge
+import com.stash.app.ui.components.TaskDeadlineBadge
 import com.stash.app.ui.components.animatedTaskTitleColor
 import com.stash.app.ui.theme.StashColors
 import com.stash.app.ui.theme.StashCopy
@@ -221,14 +222,14 @@ fun TasksScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = Alignment.TopCenter
+                        .padding(start = 20.dp, end = 20.dp, bottom = 96.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     EmptyStatePanel(
                         iconRes = if (isFiltered) {
                             R.drawable.ic_search_rounded
                         } else {
-                            R.drawable.ic_task_done_rounded
+                            R.drawable.ic_empty_tasks_spark
                         },
                         title = if (isFiltered) {
                             strings.tasksFilteredEmptyTitle
@@ -240,6 +241,7 @@ fun TasksScreen(
                         } else {
                             strings.tasksEmptySubtitle
                         },
+                        centered = true,
                         primaryActionLabel = strings.addTaskCta,
                         onPrimaryAction = onOpenQuickCapture,
                         secondaryActionLabel = if (isFiltered) strings.showAllCta else null,
@@ -556,6 +558,13 @@ private fun TaskDetailCard(
                                 nowMs = nowMs,
                                 defaultBg = StashColors.SurfaceMuted
                             )
+                            note.dueAt?.let { dueAt ->
+                                TaskDeadlineBadge(
+                                    dueAt = dueAt,
+                                    nowMs = nowMs,
+                                    defaultBg = StashColors.SurfaceMuted
+                                )
+                            }
                         }
                     }
                 }

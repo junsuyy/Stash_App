@@ -40,12 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stash.app.R
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.ui.components.EmptyStatePanel
 import com.stash.app.ui.components.ErrorBanner
 import com.stash.app.ui.components.MediaAttachmentList
+import com.stash.app.ui.components.NoteDetailDialog
 import com.stash.app.ui.theme.StashColors
 import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
@@ -67,6 +69,7 @@ fun NotesScreen(
 ) {
     val strings = StashCopy
     var pendingDeleteNote by remember { mutableStateOf<NoteWithDetails?>(null) }
+    var selectedNote by remember { mutableStateOf<NoteWithDetails?>(null) }
 
     Column(
         modifier = modifier
@@ -216,14 +219,14 @@ fun NotesScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = Alignment.TopCenter
+                        .padding(start = 20.dp, end = 20.dp, bottom = 96.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     EmptyStatePanel(
                         iconRes = if (hasActiveFilterOrSearch) {
                             R.drawable.ic_search_rounded
                         } else {
-                            R.drawable.ic_folder_note_rounded
+                            R.drawable.ic_empty_notes_spark
                         },
                         title = if (hasActiveFilterOrSearch) {
                             strings.notesNoMatchTitle
@@ -235,6 +238,7 @@ fun NotesScreen(
                         } else {
                             strings.notesEmptySubtitle
                         },
+                        centered = true,
                         primaryActionLabel = strings.newNoteCta,
                         onPrimaryAction = onOpenQuickCapture,
                         secondaryActionLabel = if (hasActiveFilterOrSearch) strings.resetFilterCta else null,
@@ -257,6 +261,7 @@ fun NotesScreen(
                     items(uiState.notes, key = { it.note.id }) { item ->
                         NoteVaultCard(
                             item = item,
+                            onOpenDetail = { selectedNote = item },
                             onRequestDelete = { pendingDeleteNote = item },
                             modifier = Modifier.animateItem()
                         )
@@ -264,6 +269,13 @@ fun NotesScreen(
                 }
             }
         }
+    }
+
+    selectedNote?.let { detailItem ->
+        NoteDetailDialog(
+            item = detailItem,
+            onDismiss = { selectedNote = null }
+        )
     }
 
     pendingDeleteNote?.let { target ->
@@ -306,6 +318,7 @@ fun NotesScreen(
 @Composable
 private fun NoteVaultCard(
     item: NoteWithDetails,
+    onOpenDetail: () -> Unit,
     onRequestDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -319,7 +332,10 @@ private fun NoteVaultCard(
     }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(StashRadii.TaskCard))
+            .clickable(role = Role.Button, onClick = onOpenDetail),
         shape = RoundedCornerShape(StashRadii.TaskCard),
         color = StashColors.SurfaceSolid,
         border = BorderStroke(1.dp, StashColors.BorderSubtle)
@@ -380,7 +396,9 @@ private fun NoteVaultCard(
                 Text(
                     text = note.content,
                     style = StashTextStyles.BodyText,
-                    color = StashColors.TextPrimary
+                    color = StashColors.TextPrimary,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
