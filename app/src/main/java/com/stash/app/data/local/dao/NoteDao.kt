@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import com.stash.app.data.local.NoteEntity
 import com.stash.app.data.local.NoteMediaEntity
 import com.stash.app.data.local.NoteWithDetails
@@ -169,8 +170,14 @@ interface NoteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNote(note: NoteEntity): Long
 
+    @Update
+    suspend fun updateNote(note: NoteEntity)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNoteMedia(items: List<NoteMediaEntity>)
+
+    @Query("DELETE FROM note_media WHERE noteId = :noteId")
+    suspend fun deleteMediaForNote(noteId: Long)
 
     @Query("SELECT filePath FROM note_media WHERE noteId = :noteId")
     suspend fun getMediaPathsForNote(noteId: Long): List<String>
@@ -201,4 +208,7 @@ interface NoteDao {
 
     @Query("DELETE FROM sub_tasks WHERE id = :subTaskId")
     suspend fun deleteSubTaskById(subTaskId: Long)
+
+    @Query("DELETE FROM sub_tasks WHERE noteId = :noteId")
+    suspend fun deleteSubTasksForNote(noteId: Long)
 }

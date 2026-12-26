@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -82,11 +83,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.stash.app.R
 import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.ItemType
+import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.repository.MediaDraft
 import com.stash.app.data.repository.StashRepository
+import com.stash.app.data.repository.SubTaskDraft
 import com.stash.app.ui.theme.StashColors
 import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
@@ -116,7 +120,12 @@ private enum class CaptureMode {
 fun QuickCaptureSheet(
     categories: List<CategoryEntity>,
     initialIsTask: Boolean = false,
+    editingItem: NoteWithDetails? = null,
     createAudioFile: () -> File,
+    createCameraFile: (isVideo: Boolean) -> File = { isVideo ->
+        val dir = File(System.getProperty("java.io.tmpdir"), "stash_media").apply { mkdirs() }
+        File(dir, if (isVideo) "vid_${System.currentTimeMillis()}.mp4" else "cam_${System.currentTimeMillis()}.jpg")
+    },
     onCreateCategory: (
         name: String,
         colorHex: Long,
@@ -132,23 +141,66 @@ fun QuickCaptureSheet(
         subTaskTitles: List<String>,
         dueAt: Long?,
         onResult: (Boolean) -> Unit
-    ) -> Unit
+    ) -> Unit,
+    onUpdate: (
+        existingItem: NoteWithDetails,
+        type: ItemType,
+        title: String,
+        content: String,
+        mediaDrafts: List<MediaDraft>,
+        categoryId: Long?,
+        subTaskDrafts: List<SubTaskDraft>,
+        dueAt: Long?,
+        onResult: (Boolean) -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _, onResult -> onResult(false) }
 ) {
     val context = LocalContext.current
     val strings = StashCopy
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    var mode by remember(initialIsTask) {
-        mutableStateOf(if (initialIsTask) CaptureMode.TASK else CaptureMode.NOTE)
+    val isEditMode = editingItem != null
+    val existingPaths = remember(editingItem?.note?.id) {
+        editingItem?.orderedMediaItems()?.mapTo(mutableSetOf()) { it.filePath }.orEmpty()
     }
-    var title by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
-    var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
-    var selectedDueAt by remember { mutableStateOf<Long?>(null) }
+
+    var mode by remember(initialIsTask, editingItem?.note?.id) {
+        val initial = if (editingItem != null) {
+            if (editingItem.note.type == ItemType.TASK) CaptureMode.TASK else CaptureMode.NOTE
+        } else if (initialIsTask) {
+            CaptureMode.TASK
+        } else {
+            CaptureMode.NOTE
+        }
+        mutableStateOf(initial)
+    }
+    var title by remember(editingItem?.note?.id) { mutableStateOf(editingItem?.note?.title.orEmpty()) }
+    var content by remember(editingItem?.note?.id) { mutableStateOf(editingItem?.note?.content.orEmpty()) }
+    var selectedCategoryId by remember(editingItem?.note?.id) {
+        mutableStateOf(editingItem?.note?.categoryId)
+    }
+    var selectedDueAt by remember(editingItem?.note?.id) {
+        mutableStateOf(editingItem?.note?.dueAt)
+    }
     var showDatePicker by remember { mutableStateOf(false) }
     var subTaskDraft by remember { mutableStateOf("") }
-    val subTasks = remember { mutableStateListOf<String>() }
-    val mediaDrafts = remember { mutableStateListOf<MediaDraft>() }
+    val subTasks = remember(editingItem?.note?.id) {
+        mutableStateListOf<SubTaskDraft>().apply {
+            editingItem?.subTasks
+                ?.sortedBy { it.sortOrder }
+                ?.forEach { add(SubTaskDraft(id = it.id, title = it.title, isCompleted = it.isCompleted)) }
+        }
+    }
+    val mediaDrafts = remember(editingItem?.note?.id) {
+        mutableStateListOf<MediaDraft>().apply {
+            editingItem?.orderedMediaItems()?.forEachIndexed { idx, media ->
+                val label = when (media.type) {
+                    ItemType.VIDEO -> "${strings.videoAttached} ${idx + 1}"
+                    ItemType.AUDIO -> "${strings.mediaVoice} ${idx + 1}"
+                    else -> "${strings.photoAttached} ${idx + 1}"
+                }
+                add(MediaDraft(type = media.type, internalPath = media.filePath, label = label))
+            }
+        }
+    }
 
     var isRecording by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
@@ -157,15 +209,19 @@ fun QuickCaptureSheet(
     var captureError by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     var savedSuccessfully by remember { mutableStateOf(false) }
-    var nextMediaIndex by remember { mutableIntStateOf(1) }
+    var nextMediaIndex by remember(editingItem?.note?.id) {
+        mutableIntStateOf((editingItem?.orderedMediaItems()?.size ?: 0) + 1)
+    }
     var showNewCategoryDialog by remember { mutableStateOf(false) }
     var isCreatingCategory by remember { mutableStateOf(false) }
     var categoryDialogError by remember { mutableStateOf<String?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingMediaSourceType by remember { mutableStateOf<ItemType?>(null) }
 
     fun appendSubTask() {
         val trimmed = subTaskDraft.trim()
         if (trimmed.isNotEmpty()) {
-            subTasks.add(trimmed)
+            subTasks.add(SubTaskDraft(title = trimmed))
             subTaskDraft = ""
         }
     }
@@ -177,7 +233,11 @@ fun QuickCaptureSheet(
             return
         }
         val accepted = uris.take(slotsLeft)
-        val baseLabel = if (type == ItemType.VIDEO) strings.videoAttached else strings.photoAttached
+        val baseLabel = when (type) {
+            ItemType.VIDEO -> strings.videoAttached
+            ItemType.AUDIO -> strings.mediaVoice
+            else -> strings.photoAttached
+        }
         accepted.forEach { uri ->
             mediaDrafts.add(MediaDraft(type = type, uri = uri, label = "$baseLabel ${nextMediaIndex++}"))
         }
@@ -266,7 +326,10 @@ fun QuickCaptureSheet(
             stopAndReleaseRecorder(keepFile = false)
             if (!savedSuccessfully && !isSaving) {
                 mediaDrafts.forEach { draft ->
-                    draft.internalPath?.let { File(it).delete() }
+                    val path = draft.internalPath
+                    if (path != null && path !in existingPaths) {
+                        File(path).delete()
+                    }
                 }
             }
         }
@@ -282,6 +345,67 @@ fun QuickCaptureSheet(
         contract = ActivityResultContracts.PickMultipleVisualMedia(StashRepository.MAX_MEDIA_ATTACHMENTS)
     ) { uris ->
         if (uris.isNotEmpty()) appendPickedUris(uris, ItemType.VIDEO)
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) appendPickedUris(uris, ItemType.AUDIO)
+    }
+
+    fun handleCameraResult(success: Boolean, type: ItemType) {
+        val capturedFile = pendingCameraFile
+        pendingCameraFile = null
+        if (success && capturedFile != null && capturedFile.exists() && capturedFile.length() > 0L) {
+            if (mediaDrafts.size < StashRepository.MAX_MEDIA_ATTACHMENTS) {
+                val baseLabel = if (type == ItemType.VIDEO) strings.videoAttached else strings.photoAttached
+                mediaDrafts.add(
+                    MediaDraft(
+                        type = type,
+                        internalPath = capturedFile.absolutePath,
+                        label = "$baseLabel ${nextMediaIndex++}"
+                    )
+                )
+                captureError = null
+            } else {
+                capturedFile.delete()
+                captureError = strings.mediaLimitErr
+            }
+        } else {
+            capturedFile?.delete()
+        }
+    }
+
+    val takePhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success -> handleCameraResult(success, ItemType.IMAGE) }
+
+    val recordVideoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CaptureVideo()
+    ) { success -> handleCameraResult(success, ItemType.VIDEO) }
+
+    fun launchSystemCamera(isVideo: Boolean) {
+        if (mediaDrafts.size >= StashRepository.MAX_MEDIA_ATTACHMENTS) {
+            captureError = strings.mediaLimitErr
+            return
+        }
+        val targetFile = createCameraFile(isVideo)
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
+        }.getOrNull()
+        if (uri == null) {
+            targetFile.delete()
+            captureError = strings.cameraUnavailableErr
+            return
+        }
+        pendingCameraFile = targetFile
+        runCatching {
+            if (isVideo) recordVideoLauncher.launch(uri) else takePhotoLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraFile = null
+            targetFile.delete()
+            captureError = strings.cameraUnavailableErr
+        }
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
@@ -329,40 +453,46 @@ fun QuickCaptureSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = strings.quickCaptureTitle,
+                    text = when {
+                        !isEditMode -> strings.quickCaptureTitle
+                        mode == CaptureMode.TASK -> strings.editTaskTitle
+                        else -> strings.editNoteTitle
+                    },
                     style = StashTextStyles.ScreenTitle,
                     color = StashColors.TextPrimary
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CaptureMode.entries.forEach { option ->
-                        val active = mode == option
-                        val chipShape = RoundedCornerShape(StashRadii.Chip)
-                        val chipBg by animateColorAsState(
-                            targetValue = if (active) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
-                            animationSpec = tween(150),
-                            label = "capture_mode_bg"
-                        )
-                        val chipBorder by animateColorAsState(
-                            targetValue = if (active) StashColors.AccentPrimary else StashColors.BorderSubtle,
-                            animationSpec = tween(150),
-                            label = "capture_mode_border"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
-                                .clip(chipShape)
-                                .background(chipBg, chipShape)
-                                .border(BorderStroke(1.dp, chipBorder), chipShape)
-                                .clickable(role = Role.Tab) { mode = option }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = option.label(strings),
-                                style = StashTextStyles.LabelMuted,
-                                color = if (active) StashColors.AccentPrimary else StashColors.TextSecondaryOnAmbient
+                if (!isEditMode) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CaptureMode.entries.forEach { option ->
+                            val active = mode == option
+                            val chipShape = RoundedCornerShape(StashRadii.Chip)
+                            val chipBg by animateColorAsState(
+                                targetValue = if (active) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
+                                animationSpec = tween(150),
+                                label = "capture_mode_bg"
                             )
+                            val chipBorder by animateColorAsState(
+                                targetValue = if (active) StashColors.AccentPrimary else StashColors.BorderSubtle,
+                                animationSpec = tween(150),
+                                label = "capture_mode_border"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .clip(chipShape)
+                                    .background(chipBg, chipShape)
+                                    .border(BorderStroke(1.dp, chipBorder), chipShape)
+                                    .clickable(role = Role.Tab) { mode = option }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = option.label(strings),
+                                    style = StashTextStyles.LabelMuted,
+                                    color = if (active) StashColors.AccentPrimary else StashColors.TextSecondaryOnAmbient
+                                )
+                            }
                         }
                     }
                 }
@@ -521,7 +651,7 @@ fun QuickCaptureSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = item,
+                                text = item.title,
                                 style = StashTextStyles.BodyText,
                                 color = StashColors.TextPrimary,
                                 maxLines = 1,
@@ -604,11 +734,7 @@ fun QuickCaptureSheet(
                     label = strings.mediaPhoto,
                     active = mediaDrafts.any { it.type == ItemType.IMAGE },
                     enabled = canAddMoreMedia && !isRecording,
-                    onClick = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
+                    onClick = { pendingMediaSourceType = ItemType.IMAGE },
                     modifier = Modifier.weight(1f)
                 )
                 MediaActionButton(
@@ -616,11 +742,7 @@ fun QuickCaptureSheet(
                     label = strings.mediaVideo,
                     active = mediaDrafts.any { it.type == ItemType.VIDEO },
                     enabled = canAddMoreMedia && !isRecording,
-                    onClick = {
-                        videoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                        )
-                    },
+                    onClick = { pendingMediaSourceType = ItemType.VIDEO },
                     modifier = Modifier.weight(1f)
                 )
                 MediaActionButton(
@@ -633,15 +755,7 @@ fun QuickCaptureSheet(
                         if (isRecording) {
                             stopAndReleaseRecorder(keepFile = true)
                         } else {
-                            val hasMic = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasMic) {
-                                startRecording()
-                            } else {
-                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
+                            pendingMediaSourceType = ItemType.AUDIO
                         }
                     },
                     modifier = Modifier.weight(1f)
@@ -665,7 +779,10 @@ fun QuickCaptureSheet(
                             label = draft.label.ifBlank { draft.type.name },
                             onRemove = {
                                 val removed = mediaDrafts.removeAt(index)
-                                removed.internalPath?.let { File(it).delete() }
+                                val path = removed.internalPath
+                                if (path != null && path !in existingPaths) {
+                                    File(path).delete()
+                                }
                                 captureError = null
                             }
                         )
@@ -695,20 +812,41 @@ fun QuickCaptureSheet(
                     }
                     isSaving = true
                     captureError = null
-                    onSave(
-                        resolvedType,
-                        title,
-                        content,
-                        mediaDrafts.toList(),
-                        if (mode == CaptureMode.TASK) selectedCategoryId else null,
-                        if (mode == CaptureMode.TASK) subTasks.toList() else emptyList(),
-                        if (mode == CaptureMode.TASK) selectedDueAt else null
-                    ) { success ->
-                        isSaving = false
-                        if (success) {
-                            savedSuccessfully = true
-                        } else {
-                            captureError = strings.saveLocalErr
+                    val targetItem = editingItem
+                    if (targetItem != null) {
+                        onUpdate(
+                            targetItem,
+                            resolvedType,
+                            title,
+                            content,
+                            mediaDrafts.toList(),
+                            if (mode == CaptureMode.TASK) selectedCategoryId else null,
+                            if (mode == CaptureMode.TASK) subTasks.toList() else emptyList(),
+                            if (mode == CaptureMode.TASK) selectedDueAt else null
+                        ) { success ->
+                            isSaving = false
+                            if (success) {
+                                savedSuccessfully = true
+                            } else {
+                                captureError = strings.saveLocalErr
+                            }
+                        }
+                    } else {
+                        onSave(
+                            resolvedType,
+                            title,
+                            content,
+                            mediaDrafts.toList(),
+                            if (mode == CaptureMode.TASK) selectedCategoryId else null,
+                            if (mode == CaptureMode.TASK) subTasks.map { it.title } else emptyList(),
+                            if (mode == CaptureMode.TASK) selectedDueAt else null
+                        ) { success ->
+                            isSaving = false
+                            if (success) {
+                                savedSuccessfully = true
+                            } else {
+                                captureError = strings.saveLocalErr
+                            }
                         }
                     }
                 },
@@ -727,6 +865,7 @@ fun QuickCaptureSheet(
                 AnimatedContent(
                     targetState = when {
                         isSaving -> strings.saving
+                        isEditMode -> strings.saveChangesCta
                         mode == CaptureMode.TASK -> strings.saveTaskCta
                         else -> strings.saveNoteCta
                     },
@@ -739,6 +878,118 @@ fun QuickCaptureSheet(
                 }
             }
         }
+    }
+
+    pendingMediaSourceType?.let { mediaType ->
+        val isVideo = mediaType == ItemType.VIDEO
+        val isAudio = mediaType == ItemType.AUDIO
+        AlertDialog(
+            onDismissRequest = { pendingMediaSourceType = null },
+            containerColor = StashColors.SurfaceSolid,
+            title = {
+                Text(
+                    text = when (mediaType) {
+                        ItemType.VIDEO -> strings.mediaVideo
+                        ItemType.AUDIO -> strings.mediaVoice
+                        else -> strings.mediaPhoto
+                    },
+                    style = StashTextStyles.ScreenTitle,
+                    color = StashColors.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(StashRadii.Chip))
+                            .background(StashColors.AccentSoftBg)
+                            .clickable(role = Role.Button) {
+                                pendingMediaSourceType = null
+                                if (isAudio) {
+                                    val hasMic = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasMic) {
+                                        startRecording()
+                                    } else {
+                                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                } else {
+                                    launchSystemCamera(isVideo = isVideo)
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                id = when (mediaType) {
+                                    ItemType.VIDEO -> R.drawable.ic_video_rounded
+                                    ItemType.AUDIO -> R.drawable.ic_mic_rounded
+                                    else -> R.drawable.ic_image_rounded
+                                }
+                            ),
+                            contentDescription = null,
+                            tint = StashColors.AccentPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = when (mediaType) {
+                                ItemType.VIDEO -> strings.recordVideoOption
+                                ItemType.AUDIO -> strings.recordVoiceOption
+                                else -> strings.takePhotoOption
+                            },
+                            style = StashTextStyles.TaskTitle,
+                            color = StashColors.AccentPrimary
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(StashRadii.Chip))
+                            .background(StashColors.SurfaceMuted)
+                            .clickable(role = Role.Button) {
+                                pendingMediaSourceType = null
+                                when (mediaType) {
+                                    ItemType.VIDEO -> videoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                    ItemType.AUDIO -> audioPicker.launch(arrayOf("audio/*"))
+                                    else -> photoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_folder_note_rounded),
+                            contentDescription = null,
+                            tint = StashColors.TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = if (isAudio) strings.chooseFileManagerOption else strings.chooseGalleryOption,
+                            style = StashTextStyles.TaskTitle,
+                            color = StashColors.TextPrimary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pendingMediaSourceType = null }) {
+                    Text(strings.cancel, color = StashColors.TextSecondaryOnAmbient)
+                }
+            }
+        )
     }
 
     if (showNewCategoryDialog) {

@@ -1,19 +1,24 @@
 *.iml
-.gradle
+*.apk
+*.aab
+*.ap_
+*.keystore
+*.jks
+.gradle/
+.kotlin/
+.vscode/
 /local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
 local.properties
+/.idea/
+/build/
+app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+.DS_Store
+Thumbs.db
 
 # agents
 /.agents/*
 /.claude/*
+skills-lock.json

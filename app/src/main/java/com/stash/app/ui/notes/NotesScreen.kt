@@ -64,6 +64,7 @@ fun NotesScreen(
     onSearchQueryChange: (String) -> Unit,
     onDeleteNote: (Long) -> Unit,
     onOpenQuickCapture: () -> Unit,
+    onEditNote: (NoteWithDetails) -> Unit,
     onClearError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -274,7 +275,11 @@ fun NotesScreen(
     selectedNote?.let { detailItem ->
         NoteDetailDialog(
             item = detailItem,
-            onDismiss = { selectedNote = null }
+            onDismiss = { selectedNote = null },
+            onEdit = {
+                selectedNote = null
+                onEditNote(detailItem)
+            }
         )
     }
 
@@ -383,7 +388,7 @@ private fun NoteVaultCard(
             }
 
             if (note.title.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = note.title,
                     style = StashTextStyles.TaskTitle,
@@ -406,7 +411,7 @@ private fun NoteVaultCard(
                 item.orderedMediaItems()
             }
             if (orderedMedia.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 MediaAttachmentList(mediaItems = orderedMedia)
             }
         }

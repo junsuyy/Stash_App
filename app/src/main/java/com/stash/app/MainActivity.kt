@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stash.app.data.local.ItemType
+import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.ui.components.AmbientMeshBackground
 import com.stash.app.ui.components.FloatingBottomBar
 import com.stash.app.ui.components.QuickCaptureSheet
@@ -110,6 +111,7 @@ class MainActivity : ComponentActivity() {
                 var selectedTab by rememberSaveable { mutableStateOf(StashTab.HOME) }
                 var showQuickCapture by rememberSaveable { mutableStateOf(false) }
                 var quickCaptureInitialIsTask by rememberSaveable { mutableStateOf(false) }
+                var editingItem by remember { mutableStateOf<NoteWithDetails?>(null) }
                 var showSplash by rememberSaveable { mutableStateOf(true) }
                 val openNotesOnShare by container.openNotesOnShareSignal.collectAsStateWithLifecycle()
                 val openTaskCapture by container.openTaskCaptureSignal.collectAsStateWithLifecycle()
@@ -147,7 +149,14 @@ class MainActivity : ComponentActivity() {
                 }
 
                 fun openCapture(isTask: Boolean) {
+                    editingItem = null
                     quickCaptureInitialIsTask = isTask
+                    showQuickCapture = true
+                }
+
+                fun openEdit(item: NoteWithDetails) {
+                    editingItem = item
+                    quickCaptureInitialIsTask = item.note.type == ItemType.TASK
                     showQuickCapture = true
                 }
 
@@ -173,6 +182,7 @@ class MainActivity : ComponentActivity() {
                                     onNavigateTab = { nextTab -> selectedTab = nextTab },
                                     onSelectHeatmapDate = homeViewModel::selectHeatmapDate,
                                     onOpenQuickCapture = { openCapture(isTask = true) },
+                                    onEditItem = ::openEdit,
                                     onClearError = homeViewModel::clearError
                                 )
                             }
@@ -195,6 +205,7 @@ class MainActivity : ComponentActivity() {
                                     onDeleteSubTask = tasksViewModel::deleteSubTask,
                                     onAddCategory = tasksViewModel::addCategory,
                                     onOpenQuickCapture = { openCapture(isTask = true) },
+                                    onEditTask = ::openEdit,
                                     onClearError = tasksViewModel::clearError
                                 )
                             }
@@ -210,6 +221,7 @@ class MainActivity : ComponentActivity() {
                                     onSearchQueryChange = notesViewModel::updateSearchQuery,
                                     onDeleteNote = notesViewModel::deleteNote,
                                     onOpenQuickCapture = { openCapture(isTask = false) },
+                                    onEditNote = ::openEdit,
                                     onClearError = notesViewModel::clearError
                                 )
                             }
@@ -250,7 +262,9 @@ class MainActivity : ComponentActivity() {
                         QuickCaptureSheet(
                             categories = categories,
                             initialIsTask = quickCaptureInitialIsTask,
+                            editingItem = editingItem,
                             createAudioFile = repository::createAudioOutputFile,
+                            createCameraFile = repository::createCameraOutputFile,
                             onCreateCategory = { name, colorHex, onResult ->
                                 container.appScope.launch {
                                     val result = runCatching {
@@ -261,7 +275,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
-                            onDismiss = { showQuickCapture = false },
+                            onDismiss = {
+                                editingItem = null
+                                showQuickCapture = false
+                            },
                             onSave = { type, title, content, mediaDrafts, categoryId, subTasks, dueAt, onResult ->
                                 container.appScope.launch {
                                     val saved = runCatching {
@@ -277,7 +294,33 @@ class MainActivity : ComponentActivity() {
                                     }.isSuccess
                                     withContext(Dispatchers.Main) {
                                         onResult(saved)
-                                        if (saved) showQuickCapture = false
+                                        if (saved) {
+                                            editingItem = null
+                                            showQuickCapture = false
+                                        }
+                                    }
+                                }
+                            },
+                            onUpdate = { targetItem, type, title, content, mediaDrafts, categoryId, subTaskDrafts, dueAt, onResult ->
+                                container.appScope.launch {
+                                    val saved = runCatching {
+                                        repository.updateNote(
+                                            existingItem = targetItem,
+                                            type = type,
+                                            title = title,
+                                            content = content,
+                                            mediaDrafts = mediaDrafts,
+                                            categoryId = categoryId,
+                                            subTaskDrafts = subTaskDrafts,
+                                            dueAt = dueAt
+                                        )
+                                    }.isSuccess
+                                    withContext(Dispatchers.Main) {
+                                        onResult(saved)
+                                        if (saved) {
+                                            editingItem = null
+                                            showQuickCapture = false
+                                        }
                                     }
                                 }
                             }

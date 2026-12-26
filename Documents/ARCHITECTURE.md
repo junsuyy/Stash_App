@@ -1,10 +1,12 @@
 # System Architecture Specification — Stash (ARCHITECTURE.md)
+
 **Architecture Pattern:** MVVM + Unidirectional Data Flow (UDF)
 **Principles:** Offline-First, Single Source of Truth (Room DB), Strict Separation of Concerns
 
 ---
 
 ## 1. Tech Stack (Locked)
+
 - **Language:** Kotlin (Coroutines + `Flow`)
 - **UI Framework:** Jetpack Compose (Material 3 base + custom Glassmorphism & Cobalt tokens from `DESIGN.md`)
 - **Local Database:** Room (SQLite)
@@ -19,6 +21,7 @@
 ---
 
 ## 2. Package / Folder Structure
+
 Strictly follow this layout under `app/src/main/java/com/stash/app/`:
 
 ```text
@@ -76,3 +79,4 @@ com/stash/app/
 │   └── NotificationHelper.kt        # Local notification + Done / Snooze 3d actions
 │
 └── StashApp.kt                      # Initializes AppContainer + periodic WorkManager
+```

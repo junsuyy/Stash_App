@@ -39,6 +39,13 @@ class MediaStorageHelper(context: Context) {
         return File(mediaDir, "voice_${UUID.randomUUID()}.m4a")
     }
 
+    fun createCameraFile(isVideo: Boolean): File {
+        mediaDir.mkdirs()
+        val prefix = if (isVideo) "vid" else "cam"
+        val ext = if (isVideo) "mp4" else "jpg"
+        return File(mediaDir, "${prefix}_${UUID.randomUUID()}.$ext")
+    }
+
     fun deleteFileIfInternal(path: String?) {
         if (path.isNullOrBlank()) return
         runCatching {

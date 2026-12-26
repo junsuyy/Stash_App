@@ -40,6 +40,12 @@ data class MediaDraft(
     val label: String = ""
 )
 
+data class SubTaskDraft(
+    val id: Long? = null,
+    val title: String,
+    val isCompleted: Boolean = false
+)
+
 class StashRepository(
     private val noteDao: NoteDao,
     private val categoryDao: CategoryDao,
@@ -184,6 +190,97 @@ class StashRepository(
         return noteId
     }
 
+    suspend fun updateNote(
+        existingItem: NoteWithDetails,
+        type: ItemType,
+        title: String,
+        content: String,
+        mediaDrafts: List<MediaDraft> = emptyList(),
+        categoryId: Long? = null,
+        subTaskDrafts: List<SubTaskDraft> = emptyList(),
+        dueAt: Long? = null
+    ) {
+        val existingNote = existingItem.note
+        val rawDrafts = mediaDrafts.take(MAX_MEDIA_ATTACHMENTS)
+        val resolvedPaths = rawDrafts.mapNotNull { draft ->
+            val path = when {
+                !draft.internalPath.isNullOrBlank() -> draft.internalPath
+                draft.uri != null && draft.type == ItemType.AUDIO -> {
+                    mediaHelper.copyUriToInternalStorage(draft.uri, prefix = "voice", fallbackExt = "m4a")
+                }
+                draft.uri != null -> mediaHelper.copyUriToInternalStorage(draft.uri)
+                else -> null
+            }
+            path?.let { draft.type to it }
+        }
+
+        if (rawDrafts.isNotEmpty() && resolvedPaths.isEmpty() && title.isBlank() && content.isBlank()) {
+            throw IllegalStateException("Media file could not be copied to internal storage.")
+        }
+
+        val keptPathSet = resolvedPaths.mapTo(mutableSetOf()) { it.second }
+        val oldPaths = existingItem.orderedMediaItems().map { it.filePath }.distinct()
+        oldPaths.filter { it !in keptPathSet }.forEach { removedPath ->
+            mediaHelper.deleteFileIfInternal(removedPath)
+        }
+
+        val firstVisualPath = resolvedPaths.firstOrNull {
+            it.first == ItemType.IMAGE || it.first == ItemType.VIDEO
+        }?.second
+        val firstAudioPath = resolvedPaths.firstOrNull { it.first == ItemType.AUDIO }?.second
+        val normalizedDueAt = if (type == ItemType.TASK) dueAt else null
+        val deadlineChanged = normalizedDueAt != existingNote.dueAt
+
+        noteDao.updateNote(
+            existingNote.copy(
+                type = type,
+                title = title.trim(),
+                content = content.trim(),
+                mediaPath = firstVisualPath,
+                audioPath = firstAudioPath,
+                categoryId = if (type == ItemType.TASK) categoryId else null,
+                dueAt = normalizedDueAt,
+                deadlineNotified = if (deadlineChanged) false else existingNote.deadlineNotified
+            )
+        )
+
+        noteDao.deleteMediaForNote(existingNote.id)
+        if (resolvedPaths.isNotEmpty()) {
+            noteDao.insertNoteMedia(
+                resolvedPaths.mapIndexed { index, (mediaType, path) ->
+                    NoteMediaEntity(
+                        noteId = existingNote.id,
+                        type = mediaType,
+                        filePath = path,
+                        sortOrder = index
+                    )
+                }
+            )
+        }
+
+        if (type == ItemType.TASK) {
+            noteDao.deleteSubTasksForNote(existingNote.id)
+            val cleanSubTasks = subTaskDrafts
+                .mapNotNull { draft ->
+                    val trimmed = draft.title.trim()
+                    if (trimmed.isEmpty()) null else draft.copy(title = trimmed)
+                }
+                .mapIndexed { index, draft ->
+                    SubTaskEntity(
+                        id = draft.id ?: 0L,
+                        noteId = existingNote.id,
+                        title = draft.title,
+                        isCompleted = draft.isCompleted,
+                        sortOrder = index
+                    )
+                }
+            if (cleanSubTasks.isNotEmpty()) {
+                noteDao.insertSubTasks(cleanSubTasks)
+            }
+            onTasksChanged()
+        }
+    }
+
     suspend fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
         val completedAt = if (completed) System.currentTimeMillis() else null
         noteDao.setTaskCompleted(taskId, completed, completedAt)
@@ -255,6 +352,8 @@ class StashRepository(
     }
 
     fun createAudioOutputFile(): File = mediaHelper.createAudioFile()
+
+    fun createCameraOutputFile(isVideo: Boolean): File = mediaHelper.createCameraFile(isVideo)
 
     suspend fun updateProfileName(name: String) = profilePrefs.updateName(name)
 

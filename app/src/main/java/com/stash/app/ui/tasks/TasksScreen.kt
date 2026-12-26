@@ -96,6 +96,7 @@ fun TasksScreen(
     onDeleteSubTask: (Long) -> Unit,
     onAddCategory: (String, Long) -> Unit,
     onOpenQuickCapture: () -> Unit,
+    onEditTask: (NoteWithDetails) -> Unit,
     onClearError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -298,6 +299,7 @@ fun TasksScreen(
                                 nowMs = uiState.nowMs,
                                 onToggleTask = onToggleTask,
                                 onSnoozeTask = onSnoozeTask,
+                                onEditTask = { onEditTask(item) },
                                 onRequestDelete = { pendingDeleteTask = item },
                                 onToggleSubTask = onToggleSubTask,
                                 onAddSubTask = onAddSubTask,
@@ -359,6 +361,7 @@ fun TasksScreen(
                                     nowMs = uiState.nowMs,
                                     onToggleTask = onToggleTask,
                                     onSnoozeTask = onSnoozeTask,
+                                    onEditTask = { onEditTask(item) },
                                     onRequestDelete = { pendingDeleteTask = item },
                                     onToggleSubTask = onToggleSubTask,
                                     onAddSubTask = onAddSubTask,
@@ -477,6 +480,7 @@ private fun TaskItemRow(
     nowMs: Long,
     onToggleTask: (Long, Boolean) -> Unit,
     onSnoozeTask: (Long) -> Unit,
+    onEditTask: () -> Unit,
     onRequestDelete: () -> Unit,
     onToggleSubTask: (Long, Boolean) -> Unit,
     onAddSubTask: (Long, String, Int) -> Unit,
@@ -488,6 +492,7 @@ private fun TaskItemRow(
         nowMs = nowMs,
         onToggleTask = { onToggleTask(item.note.id, !item.note.isCompleted) },
         onSnoozeTask = { onSnoozeTask(item.note.id) },
+        onEditTask = onEditTask,
         onRequestDelete = onRequestDelete,
         onToggleSubTask = onToggleSubTask,
         onAddSubTask = { title ->
@@ -508,6 +513,7 @@ private fun TaskDetailCard(
     nowMs: Long,
     onToggleTask: () -> Unit,
     onSnoozeTask: () -> Unit,
+    onEditTask: () -> Unit,
     onRequestDelete: () -> Unit,
     onToggleSubTask: (Long, Boolean) -> Unit,
     onAddSubTask: (String) -> Unit,
@@ -555,7 +561,9 @@ private fun TaskDetailCard(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onEditTask)
+                        .padding(top = 8.dp, bottom = 4.dp)
                 ) {
                     Text(
                         text = displayTitle,

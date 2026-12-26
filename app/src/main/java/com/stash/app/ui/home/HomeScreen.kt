@@ -89,6 +89,7 @@ fun HomeScreen(
     onNavigateTab: (StashTab) -> Unit,
     onSelectHeatmapDate: (LocalDate?) -> Unit,
     onOpenQuickCapture: () -> Unit,
+    onEditItem: (NoteWithDetails) -> Unit,
     onClearError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -197,6 +198,7 @@ fun HomeScreen(
             PriorityTasksSheet(
                 uiState = uiState,
                 onToggleTask = onToggleTask,
+                onEditTask = onEditItem,
                 onSeeAllTasks = { onNavigateTab(StashTab.TASKS) },
                 onOpenQuickCapture = onOpenQuickCapture,
                 onClearError = onClearError
@@ -228,7 +230,11 @@ fun HomeScreen(
     selectedSearchNote?.let { detailItem ->
         NoteDetailDialog(
             item = detailItem,
-            onDismiss = { selectedSearchNote = null }
+            onDismiss = { selectedSearchNote = null },
+            onEdit = {
+                selectedSearchNote = null
+                onEditItem(detailItem)
+            }
         )
     }
 
@@ -397,6 +403,7 @@ private fun GlassHeaderIconButton(
 private fun PriorityTasksSheet(
     uiState: HomeUiState,
     onToggleTask: (Long, Boolean) -> Unit,
+    onEditTask: (NoteWithDetails) -> Unit,
     onSeeAllTasks: () -> Unit,
     onOpenQuickCapture: () -> Unit,
     onClearError: () -> Unit
@@ -517,7 +524,8 @@ private fun PriorityTasksSheet(
                                         nowMs = uiState.nowMs,
                                         onToggleCompleted = { checked ->
                                             onToggleTask(item.note.id, checked)
-                                        }
+                                        },
+                                        onEdit = { onEditTask(item) }
                                     )
                                 }
                             }
@@ -549,7 +557,8 @@ private fun PriorityTasksSheet(
                                         nowMs = uiState.nowMs,
                                         onToggleCompleted = { checked ->
                                             onToggleTask(item.note.id, checked)
-                                        }
+                                        },
+                                        onEdit = { onEditTask(item) }
                                     )
                                 }
                             }
@@ -565,7 +574,8 @@ private fun PriorityTasksSheet(
 private fun PriorityTaskRow(
     item: NoteWithDetails,
     nowMs: Long,
-    onToggleCompleted: (Boolean) -> Unit
+    onToggleCompleted: (Boolean) -> Unit,
+    onEdit: () -> Unit
 ) {
     val strings = StashCopy
     val note = item.note
@@ -594,7 +604,9 @@ private fun PriorityTaskRow(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 8.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClick = onEdit)
+                .padding(end = 8.dp, top = 2.dp, bottom = 2.dp)
         ) {
             Text(
                 text = displayTitle,

@@ -42,6 +42,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -80,6 +83,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -309,21 +314,33 @@ fun MediaAttachmentList(
                 val single = visualItems.first()
                 MediaAttachmentCard(
                     mediaPath = single.filePath,
-                    itemType = single.type
+                    itemType = single.type,
+                    fixedHeightDp = 220.dp,
+                    fitContent = false
                 )
             }
+            2 -> MediaGridRow(items = visualItems, ratio = 1f)
+            3 -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MediaGridRow(items = visualItems.take(2), ratio = 4f / 3f)
+                    val last = visualItems[2]
+                    MediaAttachmentCard(
+                        mediaPath = last.filePath,
+                        itemType = last.type,
+                        fixedAspectRatio = 16f / 9f
+                    )
+                }
+            }
+            4 -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MediaGridRow(items = visualItems.take(2), ratio = 1f)
+                    MediaGridRow(items = visualItems.drop(2), ratio = 1f)
+                }
+            }
             else -> {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(visualItems, key = { "${it.id}_${it.filePath}" }) { media ->
-                        MediaAttachmentCard(
-                            mediaPath = media.filePath,
-                            itemType = media.type,
-                            modifier = Modifier.width(236.dp)
-                        )
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MediaGridRow(items = visualItems.take(2), ratio = 4f / 3f)
+                    MediaGridRow(items = visualItems.drop(2), ratio = 1f)
                 }
             }
         }
@@ -335,10 +352,35 @@ fun MediaAttachmentList(
 }
 
 @Composable
+private fun MediaGridRow(
+    items: List<NoteMediaEntity>,
+    ratio: Float
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items.forEach { media ->
+            key("${media.id}_${media.filePath}") {
+                MediaAttachmentCard(
+                    mediaPath = media.filePath,
+                    itemType = media.type,
+                    fixedAspectRatio = ratio,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun MediaAttachmentCard(
     mediaPath: String,
     itemType: ItemType,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fixedHeightDp: Dp = 220.dp,
+    fixedAspectRatio: Float? = null,
+    fitContent: Boolean = true
 ) {
     val strings = StashCopy
     val file = remember(mediaPath) { File(mediaPath) }
@@ -351,11 +393,21 @@ fun MediaAttachmentCard(
         }
     }
 
+    val loaded = thumbnail
+    val boxSizeModifier = if (fixedAspectRatio != null) {
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(fixedAspectRatio)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .height(fixedHeightDp)
+    }
+
     val shape = RoundedCornerShape(StashRadii.TaskCard)
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
+            .then(boxSizeModifier)
             .clip(shape)
             .background(StashColors.SurfaceMuted, shape)
             .clickable(enabled = file.exists(), role = Role.Button) {
@@ -366,12 +418,11 @@ fun MediaAttachmentCard(
             },
         contentAlignment = Alignment.Center
     ) {
-        val loaded = thumbnail
         if (loaded != null) {
             Image(
                 bitmap = loaded.asImageBitmap(),
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = if (fixedAspectRatio != null || !fitContent) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -605,6 +656,9 @@ private fun ImagePreviewDialog(
         value = false to decoded
     }
 
+    val containerHeightPx = LocalWindowInfo.current.containerSize.height
+    val maxDialogHeight = with(LocalDensity.current) { (containerHeightPx * 0.82f).toDp() }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -612,48 +666,55 @@ private fun ImagePreviewDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(20.dp)
+                .heightIn(max = maxDialogHeight),
             shape = RoundedCornerShape(StashRadii.BentoCard),
             color = StashColors.SurfaceSolid
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                val (isLoading, loaded) = loadState
-                when {
-                    isLoading -> Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = StashColors.AccentPrimary,
-                            strokeWidth = 2.dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val (isLoading, loaded) = loadState
+                    when {
+                        isLoading -> Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = StashColors.AccentPrimary,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = strings.loadingPhoto,
+                                style = StashTextStyles.BodyText,
+                                color = StashColors.TextSecondaryOnAmbient
+                            )
+                        }
+
+                        loaded != null -> Image(
+                            bitmap = loaded.asImageBitmap(),
+                            contentDescription = strings.previewPhotoA11y,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(StashRadii.TaskCard))
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = strings.loadingPhoto,
+
+                        else -> Text(
+                            text = strings.photoLoadErr,
                             style = StashTextStyles.BodyText,
-                            color = StashColors.TextSecondaryOnAmbient
+                            color = StashColors.StatusOverdueText
                         )
                     }
-
-                    loaded != null -> Image(
-                        bitmap = loaded.asImageBitmap(),
-                        contentDescription = strings.previewPhotoA11y,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(loaded.width.toFloat() / loaded.height.coerceAtLeast(1).toFloat())
-                            .clip(RoundedCornerShape(StashRadii.TaskCard))
-                    )
-
-                    else -> Text(
-                        text = strings.photoLoadErr,
-                        style = StashTextStyles.BodyText,
-                        color = StashColors.StatusOverdueText
-                    )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -673,6 +734,9 @@ private fun VideoPlayerDialog(
 ) {
     val strings = StashCopy
     var hasError by remember { mutableStateOf(false) }
+    var videoAspectRatio by remember(videoFile) { mutableFloatStateOf(16f / 9f) }
+    val containerHeightPx = LocalWindowInfo.current.containerSize.height
+    val maxDialogHeight = with(LocalDensity.current) { (containerHeightPx * 0.82f).toDp() }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -681,38 +745,53 @@ private fun VideoPlayerDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(20.dp)
+                .heightIn(max = maxDialogHeight),
             shape = RoundedCornerShape(StashRadii.BentoCard),
             color = StashColors.SurfaceSolid
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                if (hasError) {
-                    Text(
-                        text = strings.videoPlayErr,
-                        style = StashTextStyles.BodyText,
-                        color = StashColors.StatusOverdueText
-                    )
-                } else {
-                    AndroidView(
-                        factory = { ctx ->
-                            VideoView(ctx).apply {
-                                val controller = MediaController(ctx)
-                                controller.setAnchorView(this)
-                                setMediaController(controller)
-                                setVideoURI(Uri.fromFile(videoFile))
-                                setOnPreparedListener { start() }
-                                setOnErrorListener { _, _, _ ->
-                                    hasError = true
-                                    true
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (hasError) {
+                        Text(
+                            text = strings.videoPlayErr,
+                            style = StashTextStyles.BodyText,
+                            color = StashColors.StatusOverdueText
+                        )
+                    } else {
+                        AndroidView(
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    val controller = MediaController(ctx)
+                                    controller.setAnchorView(this)
+                                    setMediaController(controller)
+                                    setVideoURI(Uri.fromFile(videoFile))
+                                    setOnPreparedListener { mp ->
+                                        if (mp.videoWidth > 0 && mp.videoHeight > 0) {
+                                            videoAspectRatio = (mp.videoWidth.toFloat() / mp.videoHeight.toFloat())
+                                                .coerceIn(0.56f, 1.9f)
+                                        }
+                                        start()
+                                    }
+                                    setOnErrorListener { _, _, _ ->
+                                        hasError = true
+                                        true
+                                    }
                                 }
-                            }
-                        },
-                        onRelease = { it.stopPlayback() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(StashRadii.TaskCard))
-                    )
+                            },
+                            onRelease = { it.stopPlayback() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = maxDialogHeight - 104.dp)
+                                .aspectRatio(videoAspectRatio, matchHeightConstraintsFirst = true)
+                                .clip(RoundedCornerShape(StashRadii.TaskCard))
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -1290,7 +1369,8 @@ private fun EmptyStateActions(
 @Composable
 fun NoteDetailDialog(
     item: NoteWithDetails,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onEdit: (() -> Unit)? = null
 ) {
     val strings = StashCopy
     val note = item.note
@@ -1303,6 +1383,14 @@ fun NoteDetailDialog(
     val orderedMedia = remember(item.mediaItems, note.mediaPath, note.audioPath) {
         item.orderedMediaItems()
     }
+    val visualItems = remember(orderedMedia) {
+        orderedMedia.filter { it.type == ItemType.IMAGE || it.type == ItemType.VIDEO }
+    }
+    val audioItems = remember(orderedMedia) {
+        orderedMedia.filter { it.type == ItemType.AUDIO }
+    }
+    val containerHeightPx = LocalWindowInfo.current.containerSize.height
+    val maxDialogHeight = with(LocalDensity.current) { (containerHeightPx * 0.85f).toDp() }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1311,7 +1399,7 @@ fun NoteDetailDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 680.dp),
+                .heightIn(max = maxDialogHeight),
             shape = RoundedCornerShape(24.dp),
             color = StashColors.SurfaceSolid,
             border = BorderStroke(1.dp, StashColors.BorderGlass)
@@ -1319,7 +1407,7 @@ fun NoteDetailDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp)
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1352,18 +1440,36 @@ fun NoteDetailDialog(
                         )
                     }
 
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_close_rounded),
-                            contentDescription = strings.close,
-                            tint = StashColors.TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (onEdit != null) {
+                            IconButton(
+                                onClick = onEdit,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_edit_rounded),
+                                    contentDescription = strings.editItemA11y,
+                                    tint = StashColors.AccentPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_close_rounded),
+                                contentDescription = strings.close,
+                                tint = StashColors.TextPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Column(
                     modifier = Modifier
@@ -1394,15 +1500,57 @@ fun NoteDetailDialog(
                         )
                     }
 
-                    orderedMedia.forEach { media ->
-                        if (media.type == ItemType.AUDIO) {
-                            AudioMiniPlayer(audioPath = media.filePath)
-                        } else {
-                            MediaAttachmentCard(
-                                mediaPath = media.filePath,
-                                itemType = media.type
-                            )
+                    if (visualItems.size == 1) {
+                        val single = visualItems.first()
+                        MediaAttachmentCard(
+                            mediaPath = single.filePath,
+                            itemType = single.type,
+                            fixedHeightDp = 260.dp,
+                            fitContent = true
+                        )
+                    } else if (visualItems.size > 1) {
+                        val pagerState = rememberPagerState(pageCount = { visualItems.size })
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            HorizontalPager(
+                                state = pagerState,
+                                pageSpacing = 12.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { page ->
+                                val media = visualItems[page]
+                                MediaAttachmentCard(
+                                    mediaPath = media.filePath,
+                                    itemType = media.type,
+                                    fixedHeightDp = 260.dp,
+                                    fitContent = true
+                                )
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                repeat(visualItems.size) { index ->
+                                    val active = pagerState.currentPage == index
+                                    Box(
+                                        modifier = Modifier
+                                            .height(6.dp)
+                                            .width(if (active) 18.dp else 6.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (active) StashColors.AccentPrimary else StashColors.BorderSubtle
+                                            )
+                                    )
+                                }
+                            }
                         }
+                    }
+
+                    audioItems.forEach { media ->
+                        AudioMiniPlayer(audioPath = media.filePath)
                     }
                 }
             }
