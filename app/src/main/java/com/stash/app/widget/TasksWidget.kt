@@ -1,6 +1,7 @@
 package com.stash.app.widget
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -39,10 +40,16 @@ import com.stash.app.MainActivity
 import com.stash.app.R
 import com.stash.app.StashApp
 import com.stash.app.data.local.NoteWithDetails
+import com.stash.app.data.prefs.AppThemeMode
 import com.stash.app.data.repository.StashRepository
 import com.stash.app.ui.components.heatmapColorForCount
-import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashColorPalette
+import com.stash.app.ui.theme.StashDarkPalette
+import com.stash.app.ui.theme.StashLightPalette
+import com.stash.app.ui.theme.StashStrings
+import com.stash.app.ui.theme.stringsFor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
@@ -52,6 +59,17 @@ class TasksWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repository = (context.applicationContext as StashApp).container.repository
+        val profile = repository.profileFlow.first()
+        val systemNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val isDark = when (profile.themeMode) {
+            AppThemeMode.LIGHT -> false
+            AppThemeMode.DARK -> true
+            AppThemeMode.SYSTEM -> systemNight
+        }
+        val palette = if (isDark) StashDarkPalette else StashLightPalette
+        val strings = stringsFor(profile.language)
+
         val today = LocalDate.now()
         val since7dMs = today
             .minusDays(6)
@@ -69,7 +87,9 @@ class TasksWidget : GlanceAppWidget() {
                 pendingTasks = pendingTasks,
                 dailyCounts = dailyCounts,
                 today = today,
-                nowMs = nowMs
+                nowMs = nowMs,
+                palette = palette,
+                strings = strings
             )
         }
     }
@@ -88,16 +108,17 @@ private fun TasksWidgetContent(
     pendingTasks: List<NoteWithDetails>,
     dailyCounts: Map<LocalDate, Int>,
     today: LocalDate,
-    nowMs: Long
+    nowMs: Long,
+    palette: StashColorPalette,
+    strings: StashStrings
 ) {
-    val widgetBg = Color(0xEBFFFFFF)
     val openAppAction = actionStartActivity<MainActivity>()
 
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .cornerRadius(18.dp)
-            .background(ColorProvider(widgetBg))
+            .background(ColorProvider(palette.widgetBackground))
             .clickable(openAppAction)
             .padding(14.dp)
     ) {
@@ -113,17 +134,17 @@ private fun TasksWidgetContent(
                     text = "Stash",
                     maxLines = 1,
                     style = TextStyle(
-                        color = ColorProvider(StashColors.TextPrimary),
+                        color = ColorProvider(palette.textPrimary),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
                 )
                 Spacer(modifier = GlanceModifier.width(5.dp))
                 Text(
-                    text = "Tasks",
+                    text = strings.tabTasks,
                     maxLines = 1,
                     style = TextStyle(
-                        color = ColorProvider(StashColors.AccentPrimary),
+                        color = ColorProvider(palette.accentPrimary),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -138,7 +159,7 @@ private fun TasksWidgetContent(
                         modifier = GlanceModifier
                             .size(9.dp)
                             .cornerRadius(3.dp)
-                            .background(ColorProvider(heatmapColorForCount(count)))
+                            .background(ColorProvider(heatmapColorForCount(count, palette)))
                     ) {}
                     if (offset > 0) {
                         Spacer(modifier = GlanceModifier.width(2.dp))
@@ -149,14 +170,14 @@ private fun TasksWidgetContent(
                     modifier = GlanceModifier
                         .size(28.dp)
                         .cornerRadius(8.dp)
-                        .background(ColorProvider(StashColors.AccentSoftBg))
+                        .background(ColorProvider(palette.accentSoftBg))
                         .clickable(actionRunCallback<RefreshWidgetAction>()),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
                         provider = ImageProvider(R.drawable.ic_refresh_rounded),
-                        contentDescription = "Refresh widget",
-                        colorFilter = ColorFilter.tint(ColorProvider(StashColors.AccentPrimary)),
+                        contentDescription = strings.widgetRefreshA11y,
+                        colorFilter = ColorFilter.tint(ColorProvider(palette.accentPrimary)),
                         modifier = GlanceModifier.size(15.dp)
                     )
                 }
@@ -170,7 +191,7 @@ private fun TasksWidgetContent(
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .cornerRadius(12.dp)
-                    .background(ColorProvider(StashColors.SurfaceMuted))
+                    .background(ColorProvider(palette.surfaceMuted))
                     .padding(12.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -179,21 +200,21 @@ private fun TasksWidgetContent(
                         modifier = GlanceModifier
                             .size(28.dp)
                             .cornerRadius(8.dp)
-                            .background(ColorProvider(StashColors.AccentSoftBg)),
+                            .background(ColorProvider(palette.accentSoftBg)),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
                             provider = ImageProvider(R.drawable.ic_check_circle_rounded),
                             contentDescription = null,
-                            colorFilter = ColorFilter.tint(ColorProvider(StashColors.AccentPrimary)),
+                            colorFilter = ColorFilter.tint(ColorProvider(palette.accentPrimary)),
                             modifier = GlanceModifier.size(16.dp)
                         )
                     }
                     Spacer(modifier = GlanceModifier.width(10.dp))
                     Text(
-                        text = "Semua task selesai. Ketuk untuk tambah task.",
+                        text = strings.widgetAllDone,
                         style = TextStyle(
-                            color = ColorProvider(StashColors.TextSecondaryOnAmbient),
+                            color = ColorProvider(palette.textSecondaryOnAmbient),
                             fontSize = 12.sp
                         )
                     )
@@ -205,6 +226,7 @@ private fun TasksWidgetContent(
                     WidgetTaskRow(
                         item = item,
                         nowMs = nowMs,
+                        palette = palette,
                         onOpenApp = openAppAction
                     )
                     if (index < pendingTasks.lastIndex) {
@@ -220,22 +242,23 @@ private fun TasksWidgetContent(
 private fun WidgetTaskRow(
     item: NoteWithDetails,
     nowMs: Long,
+    palette: StashColorPalette,
     onOpenApp: androidx.glance.action.Action
 ) {
     val note = item.note
     val ageDays = TimeUnit.MILLISECONDS.toDays((nowMs - note.createdAt).coerceAtLeast(0L))
     val ageLabel = if (ageDays >= 7) "${ageDays}d+" else "${ageDays}d"
     val ageColor = when {
-        ageDays >= 7 -> StashColors.StatusOverdueText
-        ageDays >= 5 -> StashColors.StatusWarningText
-        else -> StashColors.TextSecondaryOnAmbient
+        ageDays >= 7 -> palette.statusOverdueText
+        ageDays >= 5 -> palette.statusWarningText
+        else -> palette.textSecondaryOnAmbient
     }
 
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
             .cornerRadius(10.dp)
-            .background(ColorProvider(StashColors.SurfaceMuted))
+            .background(ColorProvider(palette.surfaceMuted))
             .clickable(onOpenApp)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -255,14 +278,14 @@ private fun WidgetTaskRow(
                 modifier = GlanceModifier
                     .size(18.dp)
                     .cornerRadius(6.dp)
-                    .background(ColorProvider(StashColors.AccentPrimary)),
+                    .background(ColorProvider(palette.accentPrimary)),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = GlanceModifier
                         .size(15.dp)
                         .cornerRadius(5.dp)
-                        .background(ColorProvider(Color.White))
+                        .background(ColorProvider(palette.surfaceSolid))
                 ) {}
             }
         }
@@ -283,7 +306,7 @@ private fun WidgetTaskRow(
             text = note.title.ifBlank { note.content },
             maxLines = 1,
             style = TextStyle(
-                color = ColorProvider(StashColors.TextPrimary),
+                color = ColorProvider(palette.textPrimary),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             ),

@@ -16,6 +16,8 @@ import com.stash.app.MainActivity
 import com.stash.app.R
 import com.stash.app.StashApp
 import com.stash.app.data.local.NoteEntity
+import com.stash.app.data.prefs.AppLanguage
+import com.stash.app.ui.theme.stringsFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
@@ -26,16 +28,16 @@ object NotificationHelper {
     const val ACTION_SNOOZE_TASK = "com.stash.app.action.SNOOZE_TASK"
     const val EXTRA_TASK_ID = "extra_task_id"
 
-    fun ensureChannel(context: Context) {
+    fun ensureChannel(context: Context, language: AppLanguage = AppLanguage.EN) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val strings = stringsFor(language)
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Pengingat Task Overdue",
+            strings.notifChannelName,
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Notifikasi task yang belum selesai selama 7 hari atau lebih"
+            description = strings.notifChannelDesc
         }
         manager.createNotificationChannel(channel)
     }
@@ -51,12 +53,18 @@ object NotificationHelper {
         }
     }
 
-    fun showOverdueTaskNotification(context: Context, task: NoteEntity, nowMs: Long): Boolean {
+    fun showOverdueTaskNotification(
+        context: Context,
+        task: NoteEntity,
+        nowMs: Long,
+        language: AppLanguage = AppLanguage.EN
+    ): Boolean {
         if (!hasNotificationPermission(context)) return false
-        ensureChannel(context)
+        val strings = stringsFor(language)
+        ensureChannel(context, language)
 
         val ageDays = TimeUnit.MILLISECONDS.toDays((nowMs - task.createdAt).coerceAtLeast(0L))
-        val taskTitle = task.title.ifBlank { task.content.ifBlank { "Task aktif" } }
+        val taskTitle = task.title.ifBlank { task.content.ifBlank { strings.notifFallbackTask } }
         val notificationId = task.id.toInt()
 
         val openAppIntent = PendingIntent.getActivity(
@@ -84,13 +92,13 @@ object NotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_hourglass_rounded)
-            .setContentTitle("Task tertunda ${ageDays} hari")
+            .setContentTitle(strings.notifOverdueTitle(ageDays))
             .setContentText(taskTitle)
             .setStyle(NotificationCompat.BigTextStyle().bigText(taskTitle))
             .setContentIntent(openAppIntent)
             .setAutoCancel(true)
-            .addAction(0, "Selesai", completeIntent)
-            .addAction(0, "Tunda 3 Hari", snoozeIntent)
+            .addAction(0, strings.markDone, completeIntent)
+            .addAction(0, strings.snooze3Days, snoozeIntent)
             .build()
 
         return runCatching {

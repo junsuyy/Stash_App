@@ -4,11 +4,16 @@ import com.stash.app.data.local.ItemType
 import com.stash.app.data.local.NoteEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.dao.CompletedTaskStamp
+import com.stash.app.data.prefs.AppLanguage
+import com.stash.app.data.prefs.AppThemeMode
 import com.stash.app.data.repository.StashRepository
 import com.stash.app.ui.components.argbLongToHexLabel
 import com.stash.app.ui.components.argbLongToHsvTriple
 import com.stash.app.ui.components.heatmapLevelForCount
 import com.stash.app.ui.components.hsvToArgbLong
+import com.stash.app.ui.theme.StashDarkPalette
+import com.stash.app.ui.theme.StashLightPalette
+import com.stash.app.ui.theme.stringsFor
 import com.stash.app.worker.OverdueCheckWorker
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -161,5 +166,19 @@ class DataLayerLogicTest {
         assertEquals(210f, hue, 1.5f)
         assertEquals(0.8f, sat, 0.02f)
         assertEquals(0.9f, value, 0.02f)
+    }
+
+    @Test
+    fun themeAndLanguageStorageDefaultsAndRoundTrip() {
+        assertEquals(AppThemeMode.LIGHT, AppThemeMode.fromStorage(null))
+        assertEquals(AppThemeMode.DARK, AppThemeMode.fromStorage("dark"))
+        assertEquals(AppThemeMode.SYSTEM, AppThemeMode.fromStorage("system"))
+
+        assertEquals(AppLanguage.EN, AppLanguage.fromStorage(null))
+        assertEquals(AppLanguage.ID, AppLanguage.fromStorage("id"))
+
+        assertEquals("Tasks", stringsFor(AppLanguage.EN).tasksTitle)
+        assertEquals("Tugas", stringsFor(AppLanguage.ID).tasksTitle)
+        assertEquals(StashLightPalette.heatmapLevels.size, StashDarkPalette.heatmapLevels.size)
     }
 }

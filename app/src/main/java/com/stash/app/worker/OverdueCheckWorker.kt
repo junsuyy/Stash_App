@@ -27,7 +27,12 @@ class OverdueCheckWorker(
         val nowMs = System.currentTimeMillis()
         val overdueTasks = repository.getUnnotifiedOverdueTasks(nowMs)
         overdueTasks.forEach { task ->
-            val posted = NotificationHelper.showOverdueTaskNotification(applicationContext, task, nowMs)
+            val posted = NotificationHelper.showOverdueTaskNotification(
+                context = applicationContext,
+                task = task,
+                nowMs = nowMs,
+                language = profile.language
+            )
             if (posted) {
                 repository.markOverdueNotified(task.id)
             }

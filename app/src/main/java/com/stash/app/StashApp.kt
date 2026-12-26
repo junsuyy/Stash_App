@@ -51,7 +51,8 @@ class StashApp : Application() {
         container = AppContainer(this)
         NotificationHelper.ensureChannel(this)
         container.appScope.launch {
-            val profile = container.profilePreferences.profileFlow.first()
+            val profile = container.repository.profileFlow.first()
+            NotificationHelper.ensureChannel(this@StashApp, profile.language)
             if (profile.notificationsEnabled) {
                 OverdueCheckWorker.schedulePeriodic(this@StashApp, targetHour = profile.notificationHour)
             }

@@ -81,6 +81,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -89,6 +90,7 @@ import com.stash.app.R
 import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.ItemType
 import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
 import com.stash.app.ui.theme.StashTextStyles
 import kotlinx.coroutines.CancellationException
@@ -139,10 +141,30 @@ fun isVideoPath(path: String, itemType: ItemType): Boolean {
 }
 
 @Composable
+fun CategoryColorDot(
+    color: Color,
+    modifier: Modifier = Modifier,
+    sizeDp: Dp = 6.dp
+) {
+    val outlineModifier = if (color.luminance() < 0.08f) {
+        Modifier.border(0.75.dp, StashColors.TextSecondary.copy(alpha = 0.65f), CircleShape)
+    } else {
+        Modifier
+    }
+    Box(
+        modifier = modifier
+            .size(sizeDp)
+            .clip(CircleShape)
+            .background(color, CircleShape)
+            .then(outlineModifier)
+    )
+}
+
+@Composable
 fun CategoryBadgeChip(
     category: CategoryEntity,
     modifier: Modifier = Modifier,
-    backgroundColor: Color = Color.White
+    backgroundColor: Color = StashColors.SurfaceSolid
 ) {
     Row(
         modifier = modifier
@@ -151,12 +173,7 @@ fun CategoryBadgeChip(
             .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(Color(category.colorHex))
-        )
+        CategoryColorDot(color = Color(category.colorHex), sizeDp = 6.dp)
         Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = category.name,
@@ -173,12 +190,13 @@ fun TaskAgeBadge(
     createdAt: Long,
     nowMs: Long,
     modifier: Modifier = Modifier,
-    defaultBg: Color = Color.White
+    defaultBg: Color = StashColors.SurfaceSolid
 ) {
+    val strings = StashCopy
     val ageDays = TimeUnit.MILLISECONDS.toDays((nowMs - createdAt).coerceAtLeast(0L))
     val ageText = when {
-        ageDays >= 7 -> "${ageDays}d overdue"
-        ageDays == 0L -> "Hari ini"
+        ageDays >= 7 -> strings.overdueAgeSuffix(ageDays)
+        ageDays == 0L -> strings.today
         else -> "${ageDays}d"
     }
     val (badgeBg, badgeFg) = when {
@@ -206,6 +224,7 @@ fun MediaAttachmentCard(
     itemType: ItemType,
     modifier: Modifier = Modifier
 ) {
+    val strings = StashCopy
     val file = remember(mediaPath) { File(mediaPath) }
     val isVideo = remember(mediaPath, itemType) { isVideoPath(mediaPath, itemType) }
     var showPreviewDialog by remember { mutableStateOf(false) }
@@ -227,7 +246,7 @@ fun MediaAttachmentCard(
                 showPreviewDialog = true
             }
             .semantics {
-                contentDescription = if (isVideo) "Putar video lampiran" else "Lihat foto lampiran"
+                contentDescription = if (isVideo) strings.playVideoA11y else strings.previewPhotoA11y
             },
         contentAlignment = Alignment.Center
     ) {
@@ -255,7 +274,7 @@ fun MediaAttachmentCard(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(StashColors.FabObsidian.copy(alpha = 0.78f), CircleShape),
+                    .background(Color(0xC70F172A), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -305,7 +324,7 @@ fun ErrorBanner(
             modifier = Modifier.weight(1f)
         )
         TextButton(onClick = onDismiss) {
-            Text("Tutup", color = StashColors.StatusOverdueText)
+            Text(StashCopy.close, color = StashColors.StatusOverdueText)
         }
     }
 }
@@ -315,6 +334,7 @@ fun AudioMiniPlayer(
     audioPath: String,
     modifier: Modifier = Modifier
 ) {
+    val strings = StashCopy
     val file = remember(audioPath) { File(audioPath) }
     var player by remember(audioPath) { mutableStateOf<MediaPlayer?>(null) }
     var isPlaying by remember(audioPath) { mutableStateOf(false) }
@@ -324,7 +344,7 @@ fun AudioMiniPlayer(
 
     LaunchedEffect(audioPath) {
         if (!file.exists()) {
-            playbackError = "File audio tidak ditemukan."
+            playbackError = strings.audioMissingErr
             return@LaunchedEffect
         }
         var prepared: MediaPlayer? = null
@@ -346,7 +366,7 @@ fun AudioMiniPlayer(
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
-            playbackError = "Gagal memuat file audio."
+            playbackError = strings.audioLoadErr
         } finally {
             runCatching { prepared?.release() }
         }
@@ -398,7 +418,7 @@ fun AudioMiniPlayer(
                         } else {
                             runCatching { active.start() }
                                 .onSuccess { isPlaying = true }
-                                .onFailure { playbackError = "Gagal memutar audio." }
+                                .onFailure { playbackError = strings.audioPlayErr }
                         }
                     },
                     modifier = Modifier
@@ -410,7 +430,7 @@ fun AudioMiniPlayer(
                         painter = painterResource(
                             id = if (isPlaying) R.drawable.ic_pause_rounded else R.drawable.ic_play_rounded
                         ),
-                        contentDescription = if (isPlaying) "Jeda voice note" else "Putar voice note",
+                        contentDescription = if (isPlaying) strings.pauseAudioA11y else strings.playAudioA11y,
                         tint = StashColors.AccentPrimary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -439,7 +459,7 @@ fun AudioMiniPlayer(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Voice Note",
+                            text = strings.voiceNoteTitle,
                             style = StashTextStyles.LabelMuted,
                             color = StashColors.TextPrimary
                         )
@@ -460,6 +480,7 @@ private fun ImagePreviewDialog(
     imageFile: File,
     onDismiss: () -> Unit
 ) {
+    val strings = StashCopy
     val loadState by produceState<Pair<Boolean, Bitmap?>>(
         initialValue = true to null,
         key1 = imageFile.absolutePath
@@ -496,7 +517,7 @@ private fun ImagePreviewDialog(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Memuat foto...",
+                            text = strings.loadingPhoto,
                             style = StashTextStyles.BodyText,
                             color = StashColors.TextSecondaryOnAmbient
                         )
@@ -504,7 +525,7 @@ private fun ImagePreviewDialog(
 
                     loaded != null -> Image(
                         bitmap = loaded.asImageBitmap(),
-                        contentDescription = "Preview foto",
+                        contentDescription = strings.previewPhotoA11y,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -513,7 +534,7 @@ private fun ImagePreviewDialog(
                     )
 
                     else -> Text(
-                        text = "Foto gagal dimuat.",
+                        text = strings.photoLoadErr,
                         style = StashTextStyles.BodyText,
                         color = StashColors.StatusOverdueText
                     )
@@ -521,7 +542,7 @@ private fun ImagePreviewDialog(
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) {
-                        Text("Tutup", color = StashColors.AccentPrimary)
+                        Text(strings.close, color = StashColors.AccentPrimary)
                     }
                 }
             }
@@ -534,6 +555,7 @@ private fun VideoPlayerDialog(
     videoFile: File,
     onDismiss: () -> Unit
 ) {
+    val strings = StashCopy
     var hasError by remember { mutableStateOf(false) }
 
     Dialog(
@@ -550,7 +572,7 @@ private fun VideoPlayerDialog(
             Column(modifier = Modifier.padding(16.dp)) {
                 if (hasError) {
                     Text(
-                        text = "Video tidak dapat diputar di perangkat ini.",
+                        text = strings.videoPlayErr,
                         style = StashTextStyles.BodyText,
                         color = StashColors.StatusOverdueText
                     )
@@ -579,7 +601,7 @@ private fun VideoPlayerDialog(
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) {
-                        Text("Tutup", color = StashColors.AccentPrimary)
+                        Text(strings.close, color = StashColors.AccentPrimary)
                     }
                 }
             }
@@ -651,6 +673,7 @@ fun CategoryEditorDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, Long) -> Unit
 ) {
+    val strings = StashCopy
     var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
     var selectedColor by rememberSaveable(initialColorHex) { mutableLongStateOf(initialColorHex) }
     val initialHsv = remember(initialColorHex) { argbLongToHsvTriple(initialColorHex) }
@@ -684,8 +707,8 @@ fun CategoryEditorDialog(
                         focusedBorderColor = StashColors.AccentPrimary,
                         unfocusedBorderColor = StashColors.BorderSubtle
                     ),
-                    label = { Text("Nama kategori", style = StashTextStyles.LabelMuted) },
-                    placeholder = { Text("Contoh: Freelance", style = StashTextStyles.BodyText) }
+                    label = { Text(strings.categoryNameLabel, style = StashTextStyles.LabelMuted) },
+                    placeholder = { Text(strings.categoryNameHint, style = StashTextStyles.BodyText) }
                 )
 
                 Row(
@@ -694,7 +717,7 @@ fun CategoryEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Warna badge",
+                        text = strings.badgeColorLabel,
                         style = StashTextStyles.LabelMuted,
                         color = StashColors.TextSecondaryOnAmbient
                     )
@@ -710,14 +733,9 @@ fun CategoryEditorDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(Color(selectedColor))
-                        )
+                        CategoryColorDot(color = Color(selectedColor), sizeDp = 10.dp)
                         Text(
-                            text = name.trim().ifEmpty { "Preview" },
+                            text = name.trim().ifEmpty { strings.colorPreviewFallback },
                             style = StashTextStyles.MonoMeta,
                             color = StashColors.TextPrimary,
                             maxLines = 1,
@@ -737,6 +755,11 @@ fun CategoryEditorDialog(
                             StashColors.TextPrimary
                         } else {
                             Color.White
+                        }
+                        val inactiveBorder = if (swatchColor.luminance() < 0.08f) {
+                            StashColors.TextSecondary.copy(alpha = 0.65f)
+                        } else {
+                            StashColors.BorderSubtle
                         }
                         Box(
                             modifier = Modifier
@@ -761,7 +784,7 @@ fun CategoryEditorDialog(
                                     .border(
                                         BorderStroke(
                                             if (active) 2.5.dp else 1.dp,
-                                            if (active) StashColors.TextPrimary else StashColors.BorderSubtle
+                                            if (active) StashColors.TextPrimary else inactiveBorder
                                         ),
                                         CircleShape
                                     ),
@@ -787,7 +810,7 @@ fun CategoryEditorDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Warna custom",
+                            text = strings.customColorLabel,
                             style = StashTextStyles.LabelMuted,
                             color = StashColors.TextSecondaryOnAmbient
                         )
@@ -802,7 +825,7 @@ fun CategoryEditorDialog(
                         value = hue,
                         valueRange = 0f..360f,
                         gradientColors = HUE_SPECTRUM_COLORS,
-                        description = "Pilih hue warna custom",
+                        description = strings.customColorLabel,
                         onValueChange = { nextHue ->
                             hue = nextHue
                             selectedColor = hsvToArgbLong(hue, activeSaturation, brightness)
@@ -815,7 +838,7 @@ fun CategoryEditorDialog(
                         value = brightness,
                         valueRange = 0.25f..0.95f,
                         gradientColors = listOf(darkTone, brightTone),
-                        description = "Pilih kecerahan warna custom",
+                        description = strings.customColorLabel,
                         onValueChange = { nextBrightness ->
                             brightness = nextBrightness
                             selectedColor = hsvToArgbLong(hue, activeSaturation, brightness)
@@ -834,7 +857,7 @@ fun CategoryEditorDialog(
         },
         dismissButton = {
             TextButton(enabled = !isSubmitting, onClick = onDismiss) {
-                Text("Batal", color = StashColors.TextPrimary)
+                Text(strings.cancel, color = StashColors.TextPrimary)
             }
         },
         confirmButton = {
@@ -844,7 +867,7 @@ fun CategoryEditorDialog(
                 onClick = { onConfirm(name.trim(), selectedColor) }
             ) {
                 Text(
-                    text = if (isSubmitting) "Menyimpan..." else "Simpan",
+                    text = if (isSubmitting) strings.saving else strings.save,
                     color = if (canConfirm) StashColors.AccentPrimary else StashColors.TextSecondaryOnAmbient
                 )
             }
@@ -900,12 +923,12 @@ fun AnimatedSquircleCheckbox(
 ) {
     val shape = RoundedCornerShape(StashRadii.Squircle)
     val fillColor by animateColorAsState(
-        targetValue = if (checked) StashColors.AccentPrimary else Color.White,
+        targetValue = if (checked) StashColors.AccentSolid else StashColors.SurfaceSolid,
         animationSpec = tween(durationMillis = 180),
         label = "checkbox_fill"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (checked) StashColors.AccentPrimary else StashColors.TextSecondary,
+        targetValue = if (checked) StashColors.AccentSolid else StashColors.TextSecondary,
         animationSpec = tween(durationMillis = 180),
         label = "checkbox_border"
     )

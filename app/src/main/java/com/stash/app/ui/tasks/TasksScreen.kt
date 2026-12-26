@@ -62,6 +62,7 @@ import com.stash.app.data.repository.StashRepository
 import com.stash.app.ui.components.AnimatedSquircleCheckbox
 import com.stash.app.ui.components.AudioMiniPlayer
 import com.stash.app.ui.components.CategoryBadgeChip
+import com.stash.app.ui.components.CategoryColorDot
 import com.stash.app.ui.components.CategoryEditorDialog
 import com.stash.app.ui.components.EmptyStatePanel
 import com.stash.app.ui.components.ErrorBanner
@@ -69,6 +70,7 @@ import com.stash.app.ui.components.MediaAttachmentCard
 import com.stash.app.ui.components.TaskAgeBadge
 import com.stash.app.ui.components.animatedTaskTitleColor
 import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
 import com.stash.app.ui.theme.StashTextStyles
 
@@ -87,6 +89,7 @@ fun TasksScreen(
     onClearError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = StashCopy
     var showAddCategoryDialog by rememberSaveable { mutableStateOf(false) }
     var showCompleted by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteTask by remember { mutableStateOf<NoteWithDetails?>(null) }
@@ -106,12 +109,12 @@ fun TasksScreen(
         ) {
             Column {
                 Text(
-                    text = "Tasks",
+                    text = strings.tasksTitle,
                     style = StashTextStyles.ScreenTitle,
                     color = StashColors.TextPrimary
                 )
                 Text(
-                    text = "${uiState.pendingTasks.size} aktif · ${uiState.completedTasks.size} selesai",
+                    text = strings.tasksCountMeta(uiState.pendingTasks.size, uiState.completedTasks.size),
                     style = StashTextStyles.MonoMeta,
                     color = StashColors.TextSecondaryOnAmbient
                 )
@@ -136,7 +139,7 @@ fun TasksScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Kategori",
+                    text = strings.category,
                     style = StashTextStyles.LabelMuted,
                     color = StashColors.AccentPrimary
                 )
@@ -153,7 +156,7 @@ fun TasksScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CategoryFilterChip(
-                label = "All",
+                label = strings.all,
                 dotColor = null,
                 selected = uiState.selectedCategoryId == null,
                 onClick = { onSelectCategory(null) }
@@ -197,7 +200,7 @@ fun TasksScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Memuat daftar task...",
+                            text = strings.loadingTasks,
                             style = StashTextStyles.BodyText,
                             color = StashColors.TextSecondaryOnAmbient
                         )
@@ -220,18 +223,18 @@ fun TasksScreen(
                             R.drawable.ic_check_square_rounded
                         },
                         title = if (isFiltered) {
-                            "Belum ada task di kategori ini."
+                            strings.tasksFilteredEmptyTitle
                         } else {
-                            "Belum ada task tersimpan."
+                            strings.tasksEmptyTitle
                         },
                         subtitle = if (isFiltered) {
-                            "Pilih All untuk melihat seluruh task atau tambah task baru di kategori ini."
+                            strings.tasksFilteredEmptySubtitle
                         } else {
-                            "Tekan tombol + untuk mencatat task pertama lengkap dengan sub-tasks."
+                            strings.tasksEmptySubtitle
                         },
-                        primaryActionLabel = "Buat Task Baru",
+                        primaryActionLabel = strings.addTaskCta,
                         onPrimaryAction = onOpenQuickCapture,
-                        secondaryActionLabel = if (isFiltered) "Tampilkan All" else null,
+                        secondaryActionLabel = if (isFiltered) strings.showAllCta else null,
                         onSecondaryAction = if (isFiltered) ({ onSelectCategory(null) }) else null
                     )
                 }
@@ -249,8 +252,8 @@ fun TasksScreen(
                         item(key = "all_done_notice") {
                             EmptyStatePanel(
                                 iconRes = R.drawable.ic_check_circle_rounded,
-                                title = "Semua task aktif pada filter ini sudah selesai.",
-                                subtitle = "Tambah task baru lewat tombol + atau buka daftar selesai di bawah."
+                                title = strings.allFilteredDoneTitle,
+                                subtitle = strings.allFilteredDoneSubtitle
                             )
                         }
                     } else {
@@ -284,12 +287,12 @@ fun TasksScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Selesai (${uiState.completedTasks.size})",
+                                    text = strings.completedHeader(uiState.completedTasks.size),
                                     style = StashTextStyles.LabelMuted,
                                     color = StashColors.TextPrimary
                                 )
                                 Text(
-                                    text = if (showCompleted) "Sembunyikan" else "Tampilkan",
+                                    text = if (showCompleted) strings.hide else strings.show,
                                     style = StashTextStyles.MonoMeta,
                                     color = StashColors.AccentPrimary
                                 )
@@ -318,7 +321,7 @@ fun TasksScreen(
 
     if (showAddCategoryDialog) {
         CategoryEditorDialog(
-            dialogTitle = "Tambah Kategori",
+            dialogTitle = strings.addCategoryTitle,
             onDismiss = { showAddCategoryDialog = false },
             onConfirm = { name, colorHex ->
                 onAddCategory(name, colorHex)
@@ -333,21 +336,21 @@ fun TasksScreen(
             containerColor = StashColors.SurfaceSolid,
             title = {
                 Text(
-                    text = "Hapus Task?",
+                    text = strings.deleteTaskTitle,
                     style = StashTextStyles.ScreenTitle,
                     color = StashColors.TextPrimary
                 )
             },
             text = {
                 Text(
-                    text = "Task \"${target.note.title.ifBlank { target.note.content }}\" beserta sub-tasks dan lampirannya akan dihapus permanen.",
+                    text = strings.deleteTaskBody(target.note.title.ifBlank { target.note.content }),
                     style = StashTextStyles.BodyText,
                     color = StashColors.TextSecondaryOnAmbient
                 )
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteTask = null }) {
-                    Text("Batal", color = StashColors.TextPrimary)
+                    Text(strings.cancel, color = StashColors.TextPrimary)
                 }
             },
             confirmButton = {
@@ -357,7 +360,7 @@ fun TasksScreen(
                         pendingDeleteTask = null
                     }
                 ) {
-                    Text("Hapus", color = StashColors.StatusOverdueText)
+                    Text(strings.delete, color = StashColors.StatusOverdueText)
                 }
             }
         )
@@ -392,12 +395,7 @@ private fun CategoryFilterChip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (dotColor != null) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
+            CategoryColorDot(color = dotColor, sizeDp = 8.dp)
             Spacer(modifier = Modifier.width(6.dp))
         }
         Text(
@@ -474,6 +472,7 @@ private fun TaskDetailCard(
         )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
+            val strings = StashCopy
             val displayTitle = note.title.ifBlank { note.content }
             val titleColor = animatedTaskTitleColor(note.isCompleted)
 
@@ -483,7 +482,7 @@ private fun TaskDetailCard(
             ) {
                 AnimatedSquircleCheckbox(
                     checked = note.isCompleted,
-                    description = if (note.isCompleted) "Batal selesaikan $displayTitle" else "Selesaikan $displayTitle",
+                    description = if (note.isCompleted) strings.markPendingA11y(displayTitle) else strings.completeTaskA11y(displayTitle),
                     onClick = onToggleTask
                 )
 
@@ -536,7 +535,7 @@ private fun TaskDetailCard(
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_delete_rounded),
-                        contentDescription = "Hapus task",
+                        contentDescription = strings.deleteTaskA11y,
                         tint = StashColors.TextSecondaryOnAmbient,
                         modifier = Modifier.size(18.dp)
                     )
@@ -591,7 +590,7 @@ private fun TaskDetailCard(
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_close_rounded),
-                                contentDescription = "Hapus sub-task",
+                                contentDescription = strings.deleteSubTaskA11y,
                                 tint = StashColors.TextSecondaryOnAmbient,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -620,7 +619,7 @@ private fun TaskDetailCard(
                         ),
                         placeholder = {
                             Text(
-                                text = "Nama langkah sub-task...",
+                                text = strings.subTaskHint,
                                 style = StashTextStyles.BodyText,
                                 color = StashColors.TextSecondaryOnAmbient
                             )
@@ -638,7 +637,7 @@ private fun TaskDetailCard(
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_check_rounded),
-                            contentDescription = "Simpan sub-task",
+                            contentDescription = strings.saveSubTaskA11y,
                             tint = StashColors.AccentPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -658,7 +657,7 @@ private fun TaskDetailCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (showSubTaskInput) "Batal sub-task" else "+ Sub-task",
+                        text = if (showSubTaskInput) strings.cancelSubTask else strings.addSubTaskCta,
                         style = StashTextStyles.LabelMuted,
                         color = StashColors.AccentPrimary
                     )
@@ -670,7 +669,7 @@ private fun TaskDetailCard(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "Tunda 3 Hari",
+                            text = strings.snooze3Days,
                             style = StashTextStyles.LabelMuted,
                             color = StashColors.StatusOverdueText
                         )

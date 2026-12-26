@@ -11,8 +11,12 @@ import com.stash.app.data.local.dao.CategoryDao
 import com.stash.app.data.local.dao.CompletedTaskStamp
 import com.stash.app.data.local.dao.NoteDao
 import com.stash.app.data.media.MediaStorageHelper
+import com.stash.app.data.prefs.AppLanguage
+import com.stash.app.data.prefs.AppThemeMode
 import com.stash.app.data.prefs.ProfilePreferences
 import com.stash.app.data.prefs.UserProfile
+import com.stash.app.ui.theme.StashStrings
+import com.stash.app.ui.theme.stringsFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -21,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.Instant
@@ -36,7 +41,15 @@ class StashRepository(
     private val onTaskSettled: (Long) -> Unit = {},
     private val onNotificationSettingsChanged: (Boolean, Int) -> Unit = { _, _ -> }
 ) {
-    val profileFlow: Flow<UserProfile> = profilePrefs.profileFlow
+    @Volatile
+    var latestLanguage: AppLanguage = AppLanguage.EN
+        private set
+
+    val profileFlow: Flow<UserProfile> = profilePrefs.profileFlow.onEach { profile ->
+        latestLanguage = profile.language
+    }
+
+    fun currentStrings(): StashStrings = stringsFor(latestLanguage)
 
     fun observeCategories(): Flow<List<CategoryEntity>> = categoryDao.observeAll()
 
@@ -206,6 +219,21 @@ class StashRepository(
     suspend fun updateNotificationSettings(enabled: Boolean, hour: Int) {
         profilePrefs.updateNotificationSettings(enabled, hour)
         onNotificationSettingsChanged(enabled, hour)
+    }
+
+    suspend fun updateThemeMode(mode: AppThemeMode) {
+        profilePrefs.updateThemeMode(mode)
+        onTasksChanged()
+    }
+
+    suspend fun updateLanguage(language: AppLanguage) {
+        latestLanguage = language
+        profilePrefs.updateLanguage(language)
+        onTasksChanged()
+    }
+
+    suspend fun refreshCachedLanguage() {
+        latestLanguage = profilePrefs.profileFlow.firstOrNull()?.language ?: AppLanguage.EN
     }
 
     companion object {

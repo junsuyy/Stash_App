@@ -58,7 +58,14 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            StashTheme {
+            val userProfile by repository.profileFlow
+                .collectAsStateWithLifecycle(initialValue = null)
+            val loadedProfile = userProfile ?: return@setContent
+
+            StashTheme(
+                themeMode = loadedProfile.themeMode,
+                language = loadedProfile.language
+            ) {
                 var requestedNotificationPermission by rememberSaveable { mutableStateOf(false) }
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
@@ -153,6 +160,8 @@ class MainActivity : ComponentActivity() {
                                 onUpdateName = profileViewModel::updateName,
                                 onUpdateAvatar = profileViewModel::updateAvatar,
                                 onUpdateNotifications = profileViewModel::updateNotificationSettings,
+                                onUpdateThemeMode = profileViewModel::updateThemeMode,
+                                onUpdateLanguage = profileViewModel::updateLanguage,
                                 onAddCategory = profileViewModel::addCategory,
                                 onUpdateCategory = profileViewModel::updateCategory,
                                 onDeleteCategory = profileViewModel::deleteCategory,
@@ -250,12 +259,16 @@ class MainActivity : ComponentActivity() {
                 )
             }.onSuccess {
                 container.openNotesOnShareSignal.value = true
+                container.repository.refreshCachedLanguage()
+                val msg = container.repository.currentStrings().shareSavedToast
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(appContext, "Tersimpan ke Notes Vault", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
                 }
             }.onFailure {
+                container.repository.refreshCachedLanguage()
+                val msg = container.repository.currentStrings().shareFailedToast
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(appContext, "Gagal menyimpan kiriman ke Stash", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
                 }
             }
         }

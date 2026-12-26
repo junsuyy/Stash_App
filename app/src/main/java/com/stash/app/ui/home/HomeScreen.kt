@@ -68,6 +68,7 @@ import com.stash.app.ui.components.TaskAgeBadge
 import com.stash.app.ui.components.animatedTaskTitleColor
 import com.stash.app.ui.components.decodeSampledBitmap
 import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
 import com.stash.app.ui.theme.StashTextStyles
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +90,7 @@ fun HomeScreen(
 ) {
     var showSearchDialog by remember { mutableStateOf(false) }
     var showOverdueDialog by remember { mutableStateOf(false) }
+    val strings = StashCopy
 
     Column(
         modifier = modifier
@@ -120,9 +122,9 @@ fun HomeScreen(
             ) {
                 BentoStatCard(
                     iconRes = R.drawable.ic_note_rounded,
-                    label = "Notes",
+                    label = strings.bentoNotes,
                     countText = uiState.bento.notesCount.toString(),
-                    metaText = "saved",
+                    metaText = strings.bentoSaved,
                     iconTint = StashColors.AccentPrimary,
                     iconBadgeColor = StashColors.AccentSoftBg,
                     onClick = { onNavigateTab(StashTab.NOTES) },
@@ -130,9 +132,9 @@ fun HomeScreen(
                 )
                 BentoStatCard(
                     iconRes = R.drawable.ic_check_square_rounded,
-                    label = "Active Tasks",
+                    label = strings.bentoActiveTasks,
                     countText = uiState.bento.activeTasksCount.toString(),
-                    metaText = "pending",
+                    metaText = strings.bentoPending,
                     iconTint = StashColors.TextPrimary,
                     iconBadgeColor = StashColors.SurfaceMuted,
                     onClick = { onNavigateTab(StashTab.TASKS) },
@@ -147,9 +149,9 @@ fun HomeScreen(
                 val hasOverdue = uiState.bento.overdueTasksCount > 0
                 BentoStatCard(
                     iconRes = R.drawable.ic_hourglass_rounded,
-                    label = "Overdue 7d+",
+                    label = strings.bentoOverdue,
                     countText = uiState.bento.overdueTasksCount.toString(),
-                    metaText = "urgent",
+                    metaText = strings.bentoUrgent,
                     iconTint = StashColors.StatusOverdue,
                     iconBadgeColor = StashColors.StatusOverdueSoftBg,
                     countColor = if (hasOverdue) StashColors.StatusOverdueText else StashColors.TextPrimary,
@@ -159,9 +161,9 @@ fun HomeScreen(
                 )
                 BentoStatCard(
                     iconRes = R.drawable.ic_check_circle_rounded,
-                    label = "Completed",
+                    label = strings.bentoCompleted,
                     countText = uiState.bento.completedTasksCount.toString(),
-                    metaText = "out of ${uiState.bento.totalTasksCount}",
+                    metaText = strings.bentoOutOf(uiState.bento.totalTasksCount),
                     iconTint = StashColors.AccentPrimary,
                     iconBadgeColor = StashColors.AccentSoftBg,
                     onClick = { onNavigateTab(StashTab.TASKS) },
@@ -237,6 +239,7 @@ private fun HomeHeader(
     onBellClick: () -> Unit,
     onAvatarClick: () -> Unit
 ) {
+    val strings = StashCopy
     val avatarBitmap by produceState<Bitmap?>(initialValue = null, key1 = avatarPath) {
         value = if (avatarPath.isNullOrBlank()) {
             null
@@ -263,7 +266,7 @@ private fun HomeHeader(
                     .size(48.dp)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onAvatarClick)
-                    .semantics { contentDescription = "Profil $userName" },
+                    .semantics { contentDescription = strings.profileA11y(userName) },
                 contentAlignment = Alignment.Center
             ) {
                 Box(
@@ -295,7 +298,7 @@ private fun HomeHeader(
             Spacer(modifier = Modifier.width(8.dp))
 
             Text(
-                text = "Halo, $userName",
+                text = "${strings.greetingPrefix}, $userName",
                 style = StashTextStyles.ScreenTitle,
                 color = StashColors.TextPrimary,
                 maxLines = 1,
@@ -309,16 +312,16 @@ private fun HomeHeader(
         ) {
             GlassHeaderIconButton(
                 iconRes = R.drawable.ic_search_rounded,
-                contentDescription = "Cari catatan dan task",
+                contentDescription = strings.searchA11y,
                 onClick = onSearchClick
             )
             Box {
                 GlassHeaderIconButton(
                     iconRes = R.drawable.ic_bell_rounded,
                     contentDescription = if (hasOverdueAlert) {
-                        "Notifikasi task lewat 7 hari"
+                        strings.bellA11yOverdue
                     } else {
-                        "Notifikasi"
+                        strings.bellA11yDefault
                     },
                     onClick = onBellClick
                 )
@@ -330,7 +333,7 @@ private fun HomeHeader(
                             .size(8.dp)
                             .clip(CircleShape)
                             .background(StashColors.StatusOverdue, CircleShape)
-                            .border(1.dp, Color.White, CircleShape)
+                            .border(1.dp, StashColors.SurfaceSolid, CircleShape)
                     )
                 }
             }
@@ -371,6 +374,7 @@ private fun PriorityTasksSheet(
     onOpenQuickCapture: () -> Unit,
     onClearError: () -> Unit
 ) {
+    val strings = StashCopy
     val sheetShape = RoundedCornerShape(
         topStart = StashRadii.SheetTop,
         topEnd = StashRadii.SheetTop
@@ -395,7 +399,7 @@ private fun PriorityTasksSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Priority Tasks",
+                    text = strings.priorityTasks,
                     style = StashTextStyles.ScreenTitle,
                     color = StashColors.TextPrimary
                 )
@@ -404,7 +408,7 @@ private fun PriorityTasksSheet(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = "Lihat semua",
+                        text = strings.seeAll,
                         style = StashTextStyles.LabelMuted,
                         color = StashColors.AccentPrimary
                     )
@@ -429,7 +433,7 @@ private fun PriorityTasksSheet(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Memuat task prioritas...",
+                            text = strings.loadingTasks,
                             style = StashTextStyles.BodyText,
                             color = StashColors.TextSecondaryOnAmbient
                         )
@@ -451,7 +455,7 @@ private fun PriorityTasksSheet(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         TextButton(onClick = onClearError) {
-                            Text("Tutup", color = StashColors.StatusOverdueText)
+                            Text(strings.close, color = StashColors.StatusOverdueText)
                         }
                     }
                 }
@@ -459,10 +463,10 @@ private fun PriorityTasksSheet(
                 uiState.priorityTasks.isEmpty() && uiState.recentCompletedTasks.isEmpty() -> {
                     EmptyStatePanel(
                         iconRes = R.drawable.ic_check_circle_rounded,
-                        title = "Belum ada task aktif.",
-                        subtitle = "Tambahkan task pertama lewat tombol + di kanan bawah.",
+                        title = strings.noActiveTasksTitle,
+                        subtitle = strings.noActiveTasksSubtitle,
                         containerColor = StashColors.SurfaceMuted,
-                        primaryActionLabel = "Buat Task Baru",
+                        primaryActionLabel = strings.addTaskCta,
                         onPrimaryAction = onOpenQuickCapture
                     )
                 }
@@ -475,7 +479,7 @@ private fun PriorityTasksSheet(
                         if (uiState.priorityTasks.isEmpty()) {
                             EmptyStatePanel(
                                 iconRes = R.drawable.ic_check_circle_rounded,
-                                title = "Semua task aktif selesai.",
+                                title = strings.allActiveDone,
                                 containerColor = StashColors.SurfaceMuted
                             )
                         } else {
@@ -501,7 +505,7 @@ private fun PriorityTasksSheet(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "Sudah selesai (${uiState.recentCompletedTasks.size})",
+                                    text = strings.completedCount(uiState.recentCompletedTasks.size),
                                     style = StashTextStyles.LabelMuted,
                                     color = StashColors.TextSecondaryOnAmbient
                                 )
@@ -536,6 +540,7 @@ private fun PriorityTaskRow(
     nowMs: Long,
     onToggleCompleted: (Boolean) -> Unit
 ) {
+    val strings = StashCopy
     val note = item.note
     val displayTitle = note.title.ifBlank { note.content }
     val cardShape = RoundedCornerShape(StashRadii.TaskCard)
@@ -552,9 +557,9 @@ private fun PriorityTaskRow(
         AnimatedSquircleCheckbox(
             checked = note.isCompleted,
             description = if (note.isCompleted) {
-                "Tandai $displayTitle belum selesai"
+                strings.markPendingA11y(displayTitle)
             } else {
-                "Selesaikan $displayTitle"
+                strings.completeTaskA11y(displayTitle)
             },
             onClick = { onToggleCompleted(!note.isCompleted) }
         )
@@ -598,12 +603,13 @@ private fun HomeSearchDialog(
     onQueryChange: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = StashCopy
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = StashColors.SurfaceSolid,
         title = {
             Text(
-                text = "Cari di Stash",
+                text = strings.searchStashTitle,
                 style = StashTextStyles.ScreenTitle,
                 color = StashColors.TextPrimary
             )
@@ -622,7 +628,7 @@ private fun HomeSearchDialog(
                     ),
                     placeholder = {
                         Text(
-                            text = "Ketik judul atau isi catatan...",
+                            text = strings.searchHint,
                             style = StashTextStyles.BodyText,
                             color = StashColors.TextSecondaryOnAmbient
                         )
@@ -631,13 +637,13 @@ private fun HomeSearchDialog(
                 Spacer(modifier = Modifier.height(12.dp))
                 when {
                     query.isBlank() -> Text(
-                        text = "Masukkan kata kunci untuk mencari notes dan tasks lokal.",
+                        text = strings.searchEmptyPrompt,
                         style = StashTextStyles.BodyText,
                         color = StashColors.TextSecondaryOnAmbient
                     )
 
                     results.isEmpty() -> Text(
-                        text = "Tidak ada item yang cocok dengan \"$query\".",
+                        text = strings.searchNoMatch(query),
                         style = StashTextStyles.BodyText,
                         color = StashColors.TextSecondaryOnAmbient
                     )
@@ -675,7 +681,7 @@ private fun HomeSearchDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Tutup", color = StashColors.AccentPrimary)
+                Text(strings.close, color = StashColors.AccentPrimary)
             }
         }
     )
@@ -690,12 +696,13 @@ private fun OverdueAlertDialog(
     onOpenTasksTab: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = StashCopy
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = StashColors.SurfaceSolid,
         title = {
             Text(
-                text = if (overdueCount > 0) "Task Overdue 7d+ ($overdueCount)" else "Notifikasi Task",
+                text = if (overdueCount > 0) strings.overdueDialogCountTitle(overdueCount) else strings.overdueDialogEmptyTitle,
                 style = StashTextStyles.ScreenTitle,
                 color = StashColors.TextPrimary
             )
@@ -704,9 +711,9 @@ private fun OverdueAlertDialog(
             if (overdueTasks.isEmpty()) {
                 Text(
                     text = if (overdueCount > 0) {
-                        "Ada $overdueCount task melewati 7 hari. Buka tab Tasks untuk melihat daftar lengkap."
+                        strings.overdueSummaryMany(overdueCount)
                     } else {
-                        "Semua task aman. Belum ada task yang mangkrak lebih dari 7 hari."
+                        strings.overdueAllClear
                     },
                     style = StashTextStyles.BodyText,
                     color = StashColors.TextSecondaryOnAmbient
@@ -730,10 +737,10 @@ private fun OverdueAlertDialog(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(onClick = { onCompleteTask(item.note.id) }) {
-                                    Text("Selesai", color = StashColors.AccentPrimary)
+                                    Text(strings.markDone, color = StashColors.AccentPrimary)
                                 }
                                 TextButton(onClick = { onSnoozeTask(item.note.id) }) {
-                                    Text("Tunda 3 Hari", color = StashColors.StatusOverdueText)
+                                    Text(strings.snooze3Days, color = StashColors.StatusOverdueText)
                                 }
                             }
                         }
@@ -743,12 +750,12 @@ private fun OverdueAlertDialog(
         },
         dismissButton = {
             TextButton(onClick = onOpenTasksTab) {
-                Text("Buka Tasks", color = StashColors.AccentPrimary)
+                Text(strings.openTasks, color = StashColors.AccentPrimary)
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Tutup", color = StashColors.TextPrimary)
+                Text(strings.close, color = StashColors.TextPrimary)
             }
         }
     )

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Stash</string>
+    <string name="widget_tasks_description">Tugas aktif dan ringkasan aktivitas 7 hari dari Stash</string>
+</resources>

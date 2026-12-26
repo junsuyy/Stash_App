@@ -144,7 +144,7 @@ class HomeViewModel(
         emit(
             HomeUiState(
                 isLoading = false,
-                errorMessage = throwable.message ?: "Gagal memuat dashboard."
+                errorMessage = throwable.message ?: repository.currentStrings().errLoadDashboard
             )
         )
     }.stateIn(
@@ -173,7 +173,7 @@ class HomeViewModel(
         bucketHold.holdForToggle(taskId, completed)
         viewModelScope.launch {
             runCatching { repository.toggleTaskCompleted(taskId, completed) }
-                .onFailure { actionErrorFlow.value = "Gagal memperbarui status task." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errUpdateTask }
         }
     }
 
@@ -191,7 +191,7 @@ class HomeViewModel(
     fun snoozeTaskThreeDays(taskId: Long) {
         viewModelScope.launch {
             runCatching { repository.snoozeTaskThreeDays(taskId) }
-                .onFailure { actionErrorFlow.value = "Gagal menunda task." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errSnoozeTask }
         }
     }
 

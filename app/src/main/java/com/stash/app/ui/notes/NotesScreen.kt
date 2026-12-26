@@ -48,6 +48,7 @@ import com.stash.app.ui.components.EmptyStatePanel
 import com.stash.app.ui.components.ErrorBanner
 import com.stash.app.ui.components.MediaAttachmentCard
 import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
 import com.stash.app.ui.theme.StashTextStyles
 import java.time.Instant
@@ -65,6 +66,7 @@ fun NotesScreen(
     onClearError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = StashCopy
     var pendingDeleteNote by remember { mutableStateOf<NoteWithDetails?>(null) }
 
     Column(
@@ -81,12 +83,12 @@ fun NotesScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Notes Vault",
+                text = strings.notesTitle,
                 style = StashTextStyles.ScreenTitle,
                 color = StashColors.TextPrimary
             )
             Text(
-                text = "${uiState.notes.size} tersimpan",
+                text = "${uiState.notes.size} ${strings.bentoSaved}",
                 style = StashTextStyles.MonoMeta,
                 color = StashColors.TextSecondaryOnAmbient
             )
@@ -121,7 +123,7 @@ fun NotesScreen(
                     IconButton(onClick = { onSearchQueryChange("") }) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_close_rounded),
-                            contentDescription = "Bersihkan pencarian",
+                            contentDescription = strings.clearSearchA11y,
                             tint = StashColors.TextSecondaryOnAmbient,
                             modifier = Modifier.size(16.dp)
                         )
@@ -130,7 +132,7 @@ fun NotesScreen(
             },
             placeholder = {
                 Text(
-                    text = "Cari teks atau judul catatan...",
+                    text = strings.searchNotesHint,
                     style = StashTextStyles.BodyText,
                     color = StashColors.TextSecondaryOnAmbient
                 )
@@ -168,7 +170,11 @@ fun NotesScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = filter.label,
+                        text = when (filter) {
+                            NoteFilter.ALL -> strings.filterAll
+                            NoteFilter.MEDIA -> strings.filterMedia
+                            NoteFilter.AUDIO -> strings.filterAudio
+                        },
                         style = StashTextStyles.LabelMuted,
                         color = if (selected) StashColors.AccentPrimary else StashColors.TextPrimary
                     )
@@ -198,7 +204,7 @@ fun NotesScreen(
                         )
                         Spacer(modifier = Modifier.size(10.dp))
                         Text(
-                            text = "Memuat catatan...",
+                            text = strings.loadingNotes,
                             style = StashTextStyles.BodyText,
                             color = StashColors.TextSecondaryOnAmbient
                         )
@@ -221,18 +227,18 @@ fun NotesScreen(
                             R.drawable.ic_folder_note_rounded
                         },
                         title = if (hasActiveFilterOrSearch) {
-                            "Tidak ada catatan yang cocok."
+                            strings.notesNoMatchTitle
                         } else {
-                            "Vault catatan masih kosong."
+                            strings.notesEmptyTitle
                         },
                         subtitle = if (hasActiveFilterOrSearch) {
-                            "Ubah kata kunci pencarian atau pilih filter All."
+                            strings.notesNoMatchSubtitle
                         } else {
-                            "Simpan ide, link, foto, video, atau voice note lewat tombol + tanpa mengotori galeri."
+                            strings.notesEmptySubtitle
                         },
-                        primaryActionLabel = "Buat Catatan Baru",
+                        primaryActionLabel = strings.newNoteCta,
                         onPrimaryAction = onOpenQuickCapture,
-                        secondaryActionLabel = if (hasActiveFilterOrSearch) "Reset Filter" else null,
+                        secondaryActionLabel = if (hasActiveFilterOrSearch) strings.resetFilterCta else null,
                         onSecondaryAction = if (hasActiveFilterOrSearch) ({
                             onFilterChange(NoteFilter.ALL)
                             onSearchQueryChange("")
@@ -266,21 +272,21 @@ fun NotesScreen(
             containerColor = StashColors.SurfaceSolid,
             title = {
                 Text(
-                    text = "Hapus Catatan?",
+                    text = strings.deleteNoteTitle,
                     style = StashTextStyles.ScreenTitle,
                     color = StashColors.TextPrimary
                 )
             },
             text = {
                 Text(
-                    text = "Catatan beserta file media atau audio di penyimpanan internal akan dihapus permanen.",
+                    text = strings.deleteNoteBody,
                     style = StashTextStyles.BodyText,
                     color = StashColors.TextSecondaryOnAmbient
                 )
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteNote = null }) {
-                    Text("Batal", color = StashColors.TextPrimary)
+                    Text(strings.cancel, color = StashColors.TextPrimary)
                 }
             },
             confirmButton = {
@@ -290,7 +296,7 @@ fun NotesScreen(
                         pendingDeleteNote = null
                     }
                 ) {
-                    Text("Hapus", color = StashColors.StatusOverdueText)
+                    Text(strings.delete, color = StashColors.StatusOverdueText)
                 }
             }
         )
@@ -302,11 +308,12 @@ private fun NoteVaultCard(
     item: NoteWithDetails,
     onRequestDelete: () -> Unit
 ) {
+    val strings = StashCopy
     val note = item.note
-    val formatter = remember {
-        DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", Locale.forLanguageTag("id-ID"))
+    val formatter = remember(strings.locale) {
+        DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", strings.locale)
     }
-    val formattedDate = remember(note.createdAt) {
+    val formattedDate = remember(note.createdAt, strings.locale) {
         Instant.ofEpochMilli(note.createdAt).atZone(ZoneId.systemDefault()).format(formatter)
     }
 
@@ -351,7 +358,7 @@ private fun NoteVaultCard(
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_delete_rounded),
-                        contentDescription = "Hapus catatan",
+                        contentDescription = strings.deleteNoteA11y,
                         tint = StashColors.TextSecondaryOnAmbient,
                         modifier = Modifier.size(18.dp)
                     )

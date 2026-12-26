@@ -16,10 +16,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class NoteFilter(val label: String) {
-    ALL("All"),
-    MEDIA("Media"),
-    AUDIO("Audio")
+enum class NoteFilter {
+    ALL,
+    MEDIA,
+    AUDIO
 }
 
 data class NotesUiState(
@@ -71,7 +71,7 @@ class NotesViewModel(
         emit(
             NotesUiState(
                 isLoading = false,
-                errorMessage = throwable.message ?: "Gagal memuat daftar catatan."
+                errorMessage = throwable.message ?: repository.currentStrings().errLoadNotes
             )
         )
     }.stateIn(
@@ -91,7 +91,7 @@ class NotesViewModel(
     fun deleteNote(noteId: Long) {
         viewModelScope.launch {
             runCatching { repository.deleteNote(noteId) }
-                .onFailure { actionErrorFlow.value = "Gagal menghapus catatan." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errDeleteNote }
         }
     }
 

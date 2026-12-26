@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,6 +32,7 @@ import com.stash.app.data.local.ItemType
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.repository.StashRepository
 import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
 import com.stash.app.ui.theme.StashTextStyles
 import java.time.Instant
@@ -48,8 +48,9 @@ fun DayDetailSheet(
     items: List<NoteWithDetails>,
     onDismiss: () -> Unit
 ) {
+    val strings = StashCopy
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val dateFormatter = DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.forLanguageTag("id-ID"))
+    val dateFormatter = DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", strings.locale)
     val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
     val zone = ZoneId.systemDefault()
 
@@ -87,7 +88,7 @@ fun DayDetailSheet(
                     )
                 }
                 Text(
-                    text = "${items.size} item",
+                    text = strings.dayItemsCount(items.size),
                     style = StashTextStyles.MonoMeta,
                     color = StashColors.TextSecondaryOnAmbient
                 )
@@ -104,7 +105,7 @@ fun DayDetailSheet(
                         .padding(18.dp)
                 ) {
                     Text(
-                        text = "Tidak ada task selesai atau catatan pada tanggal ini.",
+                        text = strings.dayEmpty,
                         style = StashTextStyles.BodyText,
                         color = StashColors.TextSecondaryOnAmbient
                     )
@@ -139,12 +140,12 @@ fun DayDetailSheet(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(StashRadii.Chip))
                                             .background(
-                                                if (note.type == ItemType.TASK) StashColors.AccentSoftBg else Color.White
+                                                if (note.type == ItemType.TASK) StashColors.AccentSoftBg else StashColors.SurfaceSolid
                                             )
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
                                     ) {
                                         Text(
-                                            text = if (note.type == ItemType.TASK) "Task selesai" else note.type.name,
+                                            text = if (note.type == ItemType.TASK) strings.taskCompletedBadge else note.type.name,
                                             style = StashTextStyles.MonoMeta,
                                             color = if (note.type == ItemType.TASK) {
                                                 StashColors.AccentPrimary
@@ -161,7 +162,7 @@ fun DayDetailSheet(
                                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                                         ) {
                                             Text(
-                                                text = "Selesai overdue",
+                                                text = strings.overdueCompletedBadge,
                                                 style = StashTextStyles.MonoMeta,
                                                 color = StashColors.StatusOverdueText
                                             )

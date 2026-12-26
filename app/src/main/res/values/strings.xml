@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Stash</string>
-    <string name="widget_tasks_description">Task aktif dan ringkasan aktivitas 7 hari dari Stash</string>
+    <string name="widget_tasks_description">Active tasks and 7-day activity summary from Stash</string>
 </resources>

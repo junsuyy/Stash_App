@@ -37,16 +37,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stash.app.R
 import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashCopy
+import com.stash.app.ui.theme.StashStrings
 import com.stash.app.ui.theme.StashTextStyles
 
 enum class StashTab(
-    val label: String,
     @param:DrawableRes val iconRes: Int
 ) {
-    HOME("Home", R.drawable.ic_home_rounded),
-    TASKS("Tasks", R.drawable.ic_check_square_rounded),
-    NOTES("Notes", R.drawable.ic_folder_note_rounded),
-    PROFILE("Profile", R.drawable.ic_user_circle_rounded)
+    HOME(R.drawable.ic_home_rounded),
+    TASKS(R.drawable.ic_check_square_rounded),
+    NOTES(R.drawable.ic_folder_note_rounded),
+    PROFILE(R.drawable.ic_user_circle_rounded);
+
+    fun label(strings: StashStrings): String = when (this) {
+        HOME -> strings.tabHome
+        TASKS -> strings.tabTasks
+        NOTES -> strings.tabNotes
+        PROFILE -> strings.tabProfile
+    }
 }
 
 @Composable
@@ -57,6 +65,7 @@ fun FloatingBottomBar(
     modifier: Modifier = Modifier
 ) {
     val capsuleShape = RoundedCornerShape(999.dp)
+    val quickCaptureA11y = StashCopy.quickCaptureA11y
 
     Row(
         modifier = modifier
@@ -99,7 +108,7 @@ fun FloatingBottomBar(
                 .size(56.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onQuickCaptureClick)
-                .semantics { contentDescription = "Quick capture" },
+                .semantics { contentDescription = quickCaptureA11y },
             shape = CircleShape,
             color = StashColors.FabObsidian,
             shadowElevation = 8.dp
@@ -132,6 +141,7 @@ private fun NavPillItem(
         label = "navPillTint"
     )
     val pillShape = RoundedCornerShape(999.dp)
+    val label = tab.label(StashCopy)
 
     Row(
         modifier = modifier
@@ -141,7 +151,7 @@ private fun NavPillItem(
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics {
                 selected = isSelected
-                contentDescription = tab.label
+                contentDescription = label
             }
             .padding(horizontal = if (isSelected) 12.dp else 8.dp),
         horizontalArrangement = Arrangement.Center,
@@ -156,7 +166,7 @@ private fun NavPillItem(
         if (isSelected) {
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = tab.label,
+                text = label,
                 style = StashTextStyles.LabelMuted,
                 color = contentColor,
                 maxLines = 1,

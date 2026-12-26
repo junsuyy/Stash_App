@@ -69,15 +69,22 @@ import com.stash.app.R
 import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.ItemType
 import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
+import com.stash.app.ui.theme.StashStrings
 import com.stash.app.ui.theme.StashTextStyles
 import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
 
-private enum class CaptureMode(val label: String) {
-    NOTE("Catatan"),
-    TASK("Task")
+private enum class CaptureMode {
+    NOTE,
+    TASK;
+
+    fun label(strings: StashStrings): String = when (this) {
+        NOTE -> strings.captureModeNote
+        TASK -> strings.captureModeTask
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -103,6 +110,7 @@ fun QuickCaptureSheet(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    val strings = StashCopy
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var mode by remember { mutableStateOf(CaptureMode.NOTE) }
@@ -152,7 +160,7 @@ fun QuickCaptureSheet(
             recordedAudioFile = null
             recordingSeconds = 0
             if (keepFile && !stoppedOk) {
-                captureError = "Rekaman terlalu singkat. Tahan lebih dari 1 detik."
+                captureError = strings.shortRecordingErr
             }
         }
     }
@@ -185,7 +193,7 @@ fun QuickCaptureSheet(
             targetFile.delete()
             recordedAudioFile = null
             isRecording = false
-            captureError = "Gagal mulai merekam audio di perangkat ini."
+            captureError = strings.recorderStartErr
         }
     }
 
@@ -228,7 +236,7 @@ fun QuickCaptureSheet(
         if (granted) {
             startRecording()
         } else {
-            captureError = "Izin mikrofon ditolak. Aktifkan izin mikrofon untuk merekam suara."
+            captureError = strings.micPermissionErr
         }
     }
 
@@ -274,7 +282,7 @@ fun QuickCaptureSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Quick Capture",
+                    text = strings.quickCaptureTitle,
                     style = StashTextStyles.ScreenTitle,
                     color = StashColors.TextPrimary
                 )
@@ -303,7 +311,7 @@ fun QuickCaptureSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = option.label,
+                                text = option.label(strings),
                                 style = StashTextStyles.LabelMuted,
                                 color = if (active) StashColors.AccentPrimary else StashColors.TextSecondaryOnAmbient
                             )
@@ -323,13 +331,13 @@ fun QuickCaptureSheet(
                 colors = fieldColors,
                 label = {
                     Text(
-                        text = if (mode == CaptureMode.TASK) "Judul task" else "Judul (opsional)",
+                        text = if (mode == CaptureMode.TASK) strings.taskTitleLabel else strings.noteTitleLabel,
                         style = StashTextStyles.LabelMuted
                     )
                 },
                 placeholder = {
                     Text(
-                        text = if (mode == CaptureMode.TASK) "Apa yang perlu dikerjakan?" else "Beri judul singkat",
+                        text = if (mode == CaptureMode.TASK) strings.taskTitleHint else strings.noteTitleHint,
                         style = StashTextStyles.BodyText,
                         color = StashColors.TextSecondaryOnAmbient
                     )
@@ -348,13 +356,13 @@ fun QuickCaptureSheet(
                 colors = fieldColors,
                 label = {
                     Text(
-                        text = if (mode == CaptureMode.TASK) "Catatan tambahan (opsional)" else "Isi catatan",
+                        text = if (mode == CaptureMode.TASK) strings.extraNotesLabel else strings.noteContentLabel,
                         style = StashTextStyles.LabelMuted
                     )
                 },
                 placeholder = {
                     Text(
-                        text = "Tulis ide, link, atau detail singkat...",
+                        text = strings.captureContentHint,
                         style = StashTextStyles.BodyText,
                         color = StashColors.TextSecondaryOnAmbient
                     )
@@ -364,7 +372,7 @@ fun QuickCaptureSheet(
             if (mode == CaptureMode.TASK) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "Kategori",
+                    text = strings.category,
                     style = StashTextStyles.LabelMuted,
                     color = StashColors.TextSecondaryOnAmbient
                 )
@@ -397,12 +405,7 @@ fun QuickCaptureSheet(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(category.colorHex))
-                            )
+                            CategoryColorDot(color = Color(category.colorHex), sizeDp = 8.dp)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = category.name,
@@ -437,7 +440,7 @@ fun QuickCaptureSheet(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Kategori Baru",
+                            text = strings.newCategory,
                             style = StashTextStyles.LabelMuted,
                             color = StashColors.AccentPrimary
                         )
@@ -446,7 +449,7 @@ fun QuickCaptureSheet(
 
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "Sub-tasks",
+                    text = strings.subTasksLabel,
                     style = StashTextStyles.LabelMuted,
                     color = StashColors.TextSecondaryOnAmbient
                 )
@@ -464,7 +467,7 @@ fun QuickCaptureSheet(
                         colors = fieldColors,
                         placeholder = {
                             Text(
-                                text = "Tambah langkah kecil",
+                                text = strings.addStepHint,
                                 style = StashTextStyles.BodyText,
                                 color = StashColors.TextSecondaryOnAmbient
                             )
@@ -482,7 +485,7 @@ fun QuickCaptureSheet(
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_plus_rounded),
-                            contentDescription = "Tambah sub-task",
+                            contentDescription = strings.addSubTaskA11y,
                             tint = StashColors.AccentPrimary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -514,7 +517,7 @@ fun QuickCaptureSheet(
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_close_rounded),
-                                contentDescription = "Hapus sub-task",
+                                contentDescription = strings.deleteSubTaskA11y,
                                 tint = StashColors.TextSecondaryOnAmbient,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -531,7 +534,7 @@ fun QuickCaptureSheet(
             ) {
                 MediaActionButton(
                     iconRes = R.drawable.ic_image_rounded,
-                    label = "Foto",
+                    label = strings.mediaPhoto,
                     active = pickedMediaType == ItemType.IMAGE,
                     onClick = {
                         photoPicker.launch(
@@ -542,7 +545,7 @@ fun QuickCaptureSheet(
                 )
                 MediaActionButton(
                     iconRes = R.drawable.ic_video_rounded,
-                    label = "Video",
+                    label = strings.mediaVideo,
                     active = pickedMediaType == ItemType.VIDEO,
                     onClick = {
                         videoPicker.launch(
@@ -553,7 +556,7 @@ fun QuickCaptureSheet(
                 )
                 MediaActionButton(
                     iconRes = R.drawable.ic_mic_rounded,
-                    label = if (isRecording) formatDuration(recordingSeconds) else "Voice",
+                    label = if (isRecording) formatDuration(recordingSeconds) else strings.mediaVoice,
                     active = isRecording || recordedAudioFile != null,
                     isAlert = isRecording,
                     onClick = {
@@ -583,7 +586,7 @@ fun QuickCaptureSheet(
                 ) {
                     if (pickedMediaUri != null) {
                         AttachmentChip(
-                            label = if (pickedMediaType == ItemType.VIDEO) "Video terlampir" else "Foto terlampir",
+                            label = if (pickedMediaType == ItemType.VIDEO) strings.videoAttached else strings.photoAttached,
                             onRemove = {
                                 pickedMediaUri = null
                                 pickedMediaType = null
@@ -592,7 +595,7 @@ fun QuickCaptureSheet(
                     }
                     if (recordedAudioFile != null && !isRecording) {
                         AttachmentChip(
-                            label = "Voice note (${formatDuration(recordingSeconds)})",
+                            label = strings.voiceAttached(formatDuration(recordingSeconds)),
                             onRemove = {
                                 recordedAudioFile?.delete()
                                 recordedAudioFile = null
@@ -637,7 +640,7 @@ fun QuickCaptureSheet(
                         if (success) {
                             savedSuccessfully = true
                         } else {
-                            captureError = "Gagal menyimpan data ke penyimpanan lokal."
+                            captureError = strings.saveLocalErr
                         }
                     }
                 },
@@ -647,7 +650,7 @@ fun QuickCaptureSheet(
                     .height(50.dp),
                 shape = RoundedCornerShape(StashRadii.TaskCard),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = StashColors.AccentPrimary,
+                    containerColor = StashColors.AccentSolid,
                     contentColor = Color.White,
                     disabledContainerColor = StashColors.BorderSubtle,
                     disabledContentColor = StashColors.TextSecondaryOnAmbient
@@ -655,9 +658,9 @@ fun QuickCaptureSheet(
             ) {
                 Text(
                     text = when {
-                        isSaving -> "Menyimpan..."
-                        mode == CaptureMode.TASK -> "Simpan Task"
-                        else -> "Simpan Catatan"
+                        isSaving -> strings.saving
+                        mode == CaptureMode.TASK -> strings.saveTaskCta
+                        else -> strings.saveNoteCta
                     },
                     style = StashTextStyles.TaskTitle
                 )
@@ -667,7 +670,7 @@ fun QuickCaptureSheet(
 
     if (showNewCategoryDialog) {
         CategoryEditorDialog(
-            dialogTitle = "Kategori Baru",
+            dialogTitle = strings.addCategoryTitle,
             isSubmitting = isCreatingCategory,
             errorMessage = categoryDialogError,
             onDismiss = {
@@ -682,14 +685,14 @@ fun QuickCaptureSheet(
                     val newCategoryId = result.getOrNull()
                     when {
                         result.isFailure -> {
-                            categoryDialogError = "Gagal menyimpan kategori."
+                            categoryDialogError = strings.categorySaveErr
                         }
                         newCategoryId != null && newCategoryId > 0L -> {
                             selectedCategoryId = newCategoryId
                             showNewCategoryDialog = false
                         }
                         else -> {
-                            categoryDialogError = "Nama kategori sudah digunakan."
+                            categoryDialogError = strings.categoryDuplicateErr
                         }
                     }
                 }
@@ -772,7 +775,7 @@ private fun AttachmentChip(
         ) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_close_rounded),
-                contentDescription = "Hapus lampiran",
+                contentDescription = StashCopy.removeAttachmentA11y,
                 tint = StashColors.AccentPrimary,
                 modifier = Modifier.size(14.dp)
             )

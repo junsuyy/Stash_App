@@ -81,7 +81,7 @@ class TasksViewModel(
         emit(
             TasksUiState(
                 isLoading = false,
-                errorMessage = throwable.message ?: "Gagal memuat daftar task."
+                errorMessage = throwable.message ?: repository.currentStrings().errLoadTasks
             )
         )
     }.stateIn(
@@ -102,28 +102,28 @@ class TasksViewModel(
         bucketHold.holdForToggle(taskId, completed)
         viewModelScope.launch {
             runCatching { repository.toggleTaskCompleted(taskId, completed) }
-                .onFailure { actionErrorFlow.value = "Gagal memperbarui status task." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errUpdateTask }
         }
     }
 
     fun snoozeTaskThreeDays(taskId: Long) {
         viewModelScope.launch {
             runCatching { repository.snoozeTaskThreeDays(taskId) }
-                .onFailure { actionErrorFlow.value = "Gagal menunda task." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errSnoozeTask }
         }
     }
 
     fun deleteTask(taskId: Long) {
         viewModelScope.launch {
             runCatching { repository.deleteNote(taskId) }
-                .onFailure { actionErrorFlow.value = "Gagal menghapus task." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errDeleteTask }
         }
     }
 
     fun toggleSubTaskCompleted(subTaskId: Long, completed: Boolean) {
         viewModelScope.launch {
             runCatching { repository.toggleSubTaskCompleted(subTaskId, completed) }
-                .onFailure { actionErrorFlow.value = "Gagal memperbarui sub-task." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errToggleSubTask }
         }
     }
 
@@ -131,14 +131,14 @@ class TasksViewModel(
         if (title.isBlank()) return
         viewModelScope.launch {
             runCatching { repository.addSubTask(noteId, title, sortOrder) }
-                .onFailure { actionErrorFlow.value = "Gagal menambahkan sub-task." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errAddSubTask }
         }
     }
 
     fun deleteSubTask(subTaskId: Long) {
         viewModelScope.launch {
             runCatching { repository.deleteSubTask(subTaskId) }
-                .onFailure { actionErrorFlow.value = "Gagal menghapus sub-task." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errDeleteSubTask }
         }
     }
 
@@ -148,10 +148,10 @@ class TasksViewModel(
             runCatching { repository.addCategory(name, colorHex) }
                 .onSuccess { insertedId ->
                     if (insertedId <= 0L) {
-                        actionErrorFlow.value = "Nama kategori sudah digunakan."
+                        actionErrorFlow.value = repository.currentStrings().categoryDuplicateErr
                     }
                 }
-                .onFailure { actionErrorFlow.value = "Gagal menambahkan kategori." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errAddCategory }
         }
     }
 

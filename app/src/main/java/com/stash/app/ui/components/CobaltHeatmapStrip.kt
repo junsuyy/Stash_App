@@ -29,7 +29,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.stash.app.R
+import com.stash.app.ui.theme.LocalStashPalette
+import com.stash.app.ui.theme.StashColorPalette
 import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashCopy
+import com.stash.app.ui.theme.StashLightPalette
 import com.stash.app.ui.theme.StashRadii
 import com.stash.app.ui.theme.StashTextStyles
 import java.time.LocalDate
@@ -42,8 +46,10 @@ fun heatmapLevelForCount(count: Int): Int = when {
     else -> 4
 }
 
-fun heatmapColorForCount(count: Int): Color =
-    StashColors.HeatmapLevels[heatmapLevelForCount(count)]
+fun heatmapColorForCount(
+    count: Int,
+    palette: StashColorPalette = StashLightPalette
+): Color = palette.heatmapLevels[heatmapLevelForCount(count)]
 
 @Composable
 fun CobaltHeatmapStrip(
@@ -52,9 +58,11 @@ fun CobaltHeatmapStrip(
     modifier: Modifier = Modifier,
     daysCount: Int = 14,
     today: LocalDate = LocalDate.now(),
-    title: String = "Activity",
+    title: String = StashCopy.activityTitle,
     onDayClick: ((LocalDate) -> Unit)? = null
 ) {
+    val palette = LocalStashPalette.current
+    val strings = StashCopy
     val dates = List(daysCount) { index ->
         today.minusDays((daysCount - 1 - index).toLong())
     }
@@ -92,7 +100,7 @@ fun CobaltHeatmapStrip(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "${streakDays}d streak",
+                        text = strings.streakSuffix(streakDays),
                         style = StashTextStyles.MonoMeta,
                         color = StashColors.AccentPrimary
                     )
@@ -108,7 +116,7 @@ fun CobaltHeatmapStrip(
             ) {
                 dates.forEach { date ->
                     val count = dailyCounts[date] ?: 0
-                    val cellColor = heatmapColorForCount(count)
+                    val cellColor = heatmapColorForCount(count, palette)
                     Box(
                         modifier = Modifier
                             .weight(1f)

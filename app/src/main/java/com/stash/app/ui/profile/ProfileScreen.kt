@@ -68,15 +68,20 @@ import com.stash.app.R
 import com.stash.app.data.local.CategoryEntity
 import com.stash.app.data.local.NoteWithDetails
 import com.stash.app.data.local.dao.CompletedTaskStamp
+import com.stash.app.data.prefs.AppLanguage
+import com.stash.app.data.prefs.AppThemeMode
 import com.stash.app.data.prefs.UserProfile
 import com.stash.app.data.repository.StashRepository
+import com.stash.app.ui.components.CategoryColorDot
 import com.stash.app.ui.components.CategoryEditorDialog
 import com.stash.app.ui.components.DayDetailSheet
 import com.stash.app.ui.components.ErrorBanner
 import com.stash.app.ui.components.GlassCard
 import com.stash.app.ui.components.decodeSampledBitmap
 import com.stash.app.ui.components.heatmapColorForCount
+import com.stash.app.ui.theme.LocalStashPalette
 import com.stash.app.ui.theme.StashColors
+import com.stash.app.ui.theme.StashCopy
 import com.stash.app.ui.theme.StashRadii
 import com.stash.app.ui.theme.StashTextStyles
 import kotlinx.coroutines.Dispatchers
@@ -174,7 +179,7 @@ class ProfileViewModel(
         emit(
             ProfileUiState(
                 isLoading = false,
-                errorMessage = throwable.message ?: "Gagal memuat profil."
+                errorMessage = throwable.message ?: repository.currentStrings().errLoadProfile
             )
         )
     }.stateIn(
@@ -186,7 +191,7 @@ class ProfileViewModel(
     fun updateName(name: String) {
         viewModelScope.launch {
             runCatching { repository.updateProfileName(name) }
-                .onFailure { actionErrorFlow.value = "Gagal menyimpan nama." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errSaveName }
         }
     }
 
@@ -194,7 +199,7 @@ class ProfileViewModel(
         viewModelScope.launch {
             val saved = runCatching { repository.updateProfileAvatarFromUri(uri) }.getOrNull()
             if (saved == null) {
-                actionErrorFlow.value = "Gagal menyalin foto profil ke penyimpanan internal."
+                actionErrorFlow.value = repository.currentStrings().errSaveAvatar
             }
         }
     }
@@ -202,7 +207,21 @@ class ProfileViewModel(
     fun updateNotificationSettings(enabled: Boolean, hour: Int) {
         viewModelScope.launch {
             runCatching { repository.updateNotificationSettings(enabled, hour) }
-                .onFailure { actionErrorFlow.value = "Gagal menyimpan preferensi notifikasi." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errSaveNotifications }
+        }
+    }
+
+    fun updateThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            runCatching { repository.updateThemeMode(mode) }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errSavePreferences }
+        }
+    }
+
+    fun updateLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            runCatching { repository.updateLanguage(language) }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errSavePreferences }
         }
     }
 
@@ -211,9 +230,9 @@ class ProfileViewModel(
         viewModelScope.launch {
             runCatching { repository.addCategory(name, colorHex) }
                 .onSuccess { id ->
-                    if (id <= 0L) actionErrorFlow.value = "Nama kategori sudah digunakan."
+                    if (id <= 0L) actionErrorFlow.value = repository.currentStrings().categoryDuplicateErr
                 }
-                .onFailure { actionErrorFlow.value = "Gagal menambah kategori." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errAddCategory }
         }
     }
 
@@ -221,14 +240,14 @@ class ProfileViewModel(
         if (category.name.isBlank()) return
         viewModelScope.launch {
             runCatching { repository.updateCategory(category) }
-                .onFailure { actionErrorFlow.value = "Gagal memperbarui kategori." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errUpdateCategory }
         }
     }
 
     fun deleteCategory(category: CategoryEntity) {
         viewModelScope.launch {
             runCatching { repository.deleteCategory(category) }
-                .onFailure { actionErrorFlow.value = "Gagal menghapus kategori." }
+                .onFailure { actionErrorFlow.value = repository.currentStrings().errDeleteCategory }
         }
     }
 
@@ -264,6 +283,8 @@ fun ProfileScreen(
     onUpdateName: (String) -> Unit,
     onUpdateAvatar: (Uri) -> Unit,
     onUpdateNotifications: (Boolean, Int) -> Unit,
+    onUpdateThemeMode: (AppThemeMode) -> Unit,
+    onUpdateLanguage: (AppLanguage) -> Unit,
     onAddCategory: (String, Long) -> Unit,
     onUpdateCategory: (CategoryEntity) -> Unit,
     onDeleteCategory: (CategoryEntity) -> Unit,
@@ -271,6 +292,7 @@ fun ProfileScreen(
     onClearError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = StashCopy
     var showEditNameDialog by rememberSaveable { mutableStateOf(false) }
     var showAddCategoryDialog by rememberSaveable { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
@@ -301,7 +323,7 @@ fun ProfileScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Profile",
+            text = strings.profileTitle,
             style = StashTextStyles.ScreenTitle,
             color = StashColors.TextPrimary
         )
@@ -343,7 +365,7 @@ fun ProfileScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             }
-                            .semantics { contentDescription = "Ganti foto profil" },
+                            .semantics { contentDescription = strings.changeAvatarA11y },
                         contentAlignment = Alignment.Center
                     ) {
                         val loaded = avatarBitmap
@@ -377,7 +399,7 @@ fun ProfileScreen(
                                 onClick = { showEditNameDialog = true },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Text("Edit Nama", color = StashColors.AccentPrimary)
+                                Text(strings.editNameCta, color = StashColors.AccentPrimary)
                             }
                             TextButton(
                                 onClick = {
@@ -387,7 +409,7 @@ fun ProfileScreen(
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Text("Ganti Foto", color = StashColors.TextSecondaryOnAmbient)
+                                Text(strings.changePhotoCta, color = StashColors.TextSecondaryOnAmbient)
                             }
                         }
                     }
@@ -408,9 +430,78 @@ fun ProfileScreen(
                 color = StashColors.SurfaceSolid,
                 border = BorderStroke(1.dp, StashColors.BorderSubtle)
             ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = strings.appearanceSectionTitle,
+                        style = StashTextStyles.TaskTitle,
+                        color = StashColors.TextPrimary
+                    )
+
+                    Text(
+                        text = strings.themeLabel,
+                        style = StashTextStyles.LabelMuted,
+                        color = StashColors.TextSecondaryOnAmbient
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val themeOptions = listOf(
+                            AppThemeMode.LIGHT to strings.themeLight,
+                            AppThemeMode.DARK to strings.themeDark,
+                            AppThemeMode.SYSTEM to strings.themeSystem
+                        )
+                        themeOptions.forEach { (modeOption, label) ->
+                            SettingsChoiceChip(
+                                label = label,
+                                selected = uiState.profile.themeMode == modeOption,
+                                onClick = { onUpdateThemeMode(modeOption) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = StashColors.BorderSubtle)
+
+                    Text(
+                        text = strings.languageLabel,
+                        style = StashTextStyles.LabelMuted,
+                        color = StashColors.TextSecondaryOnAmbient
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val languageOptions = listOf(
+                            AppLanguage.EN to strings.languageEn,
+                            AppLanguage.ID to strings.languageId
+                        )
+                        languageOptions.forEach { (langOption, label) ->
+                            SettingsChoiceChip(
+                                label = label,
+                                selected = uiState.profile.language == langOption,
+                                onClick = { onUpdateLanguage(langOption) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(StashRadii.TaskCard),
+                color = StashColors.SurfaceSolid,
+                border = BorderStroke(1.dp, StashColors.BorderSubtle)
+            ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Preferensi Notifikasi",
+                        text = strings.notificationsTitle,
                         style = StashTextStyles.TaskTitle,
                         color = StashColors.TextPrimary
                     )
@@ -422,12 +513,12 @@ fun ProfileScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Pengingat task >= 7 hari",
+                                text = strings.overdueReminderTitle,
                                 style = StashTextStyles.BodyText,
                                 color = StashColors.TextPrimary
                             )
                             Text(
-                                text = "Cek berkala di latar belakang setiap 12 jam.",
+                                text = strings.overdueReminderSubtitle,
                                 style = StashTextStyles.LabelMuted,
                                 color = StashColors.TextSecondaryOnAmbient
                             )
@@ -439,7 +530,7 @@ fun ProfileScreen(
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = StashColors.AccentPrimary
+                                checkedTrackColor = StashColors.AccentSolid
                             )
                         )
                     }
@@ -454,7 +545,7 @@ fun ProfileScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Jam cek harian",
+                            text = strings.dailyCheckHourLabel,
                             style = StashTextStyles.BodyText,
                             color = StashColors.TextPrimary
                         )
@@ -464,7 +555,7 @@ fun ProfileScreen(
                         ) {
                             HourStepperButton(
                                 label = "-",
-                                description = "Kurangi jam notifikasi",
+                                description = strings.decreaseHourA11y,
                                 enabled = uiState.profile.notificationsEnabled,
                                 onClick = {
                                     val next = (uiState.profile.notificationHour + 23) % 24
@@ -478,7 +569,7 @@ fun ProfileScreen(
                             )
                             HourStepperButton(
                                 label = "+",
-                                description = "Tambah jam notifikasi",
+                                description = strings.increaseHourA11y,
                                 enabled = uiState.profile.notificationsEnabled,
                                 onClick = {
                                     val next = (uiState.profile.notificationHour + 1) % 24
@@ -503,18 +594,18 @@ fun ProfileScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Template Kategori",
+                            text = strings.categories,
                             style = StashTextStyles.TaskTitle,
                             color = StashColors.TextPrimary
                         )
                         TextButton(onClick = { showAddCategoryDialog = true }) {
-                            Text("+ Tambah", color = StashColors.AccentPrimary)
+                            Text(strings.addShort, color = StashColors.AccentPrimary)
                         }
                     }
 
                     if (uiState.categories.isEmpty()) {
                         Text(
-                            text = "Belum ada kategori. Tambah kategori baru untuk mengelompokkan task.",
+                            text = strings.categoriesEmpty,
                             style = StashTextStyles.BodyText,
                             color = StashColors.TextSecondaryOnAmbient
                         )
@@ -529,12 +620,7 @@ fun ProfileScreen(
                                     .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(category.colorHex))
-                                )
+                                CategoryColorDot(color = Color(category.colorHex), sizeDp = 10.dp)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -543,13 +629,13 @@ fun ProfileScreen(
                                         color = StashColors.TextPrimary
                                     )
                                     Text(
-                                        text = if (category.isDefault) "Default" else "Custom",
+                                        text = if (category.isDefault) strings.badgeDefault else strings.badgeCustom,
                                         style = StashTextStyles.MonoMeta,
                                         color = StashColors.TextSecondaryOnAmbient
                                     )
                                 }
                                 TextButton(onClick = { editingCategory = category }) {
-                                    Text("Edit", color = StashColors.AccentPrimary)
+                                    Text(strings.edit, color = StashColors.AccentPrimary)
                                 }
                                 IconButton(
                                     onClick = { pendingDeleteCategory = category },
@@ -557,7 +643,7 @@ fun ProfileScreen(
                                 ) {
                                     Icon(
                                         painter = painterResource(id = R.drawable.ic_delete_rounded),
-                                        contentDescription = "Hapus kategori ${category.name}",
+                                        contentDescription = strings.deleteCategoryA11y(category.name),
                                         tint = StashColors.TextSecondaryOnAmbient,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -583,7 +669,7 @@ fun ProfileScreen(
 
     if (showAddCategoryDialog) {
         CategoryEditorDialog(
-            dialogTitle = "Tambah Kategori",
+            dialogTitle = strings.addCategoryTitle,
             onDismiss = { showAddCategoryDialog = false },
             onConfirm = { name, colorHex ->
                 onAddCategory(name, colorHex)
@@ -594,7 +680,7 @@ fun ProfileScreen(
 
     editingCategory?.let { target ->
         CategoryEditorDialog(
-            dialogTitle = "Edit Kategori",
+            dialogTitle = strings.editCategoryTitle,
             initialName = target.name,
             initialColorHex = target.colorHex,
             onDismiss = { editingCategory = null },
@@ -611,21 +697,21 @@ fun ProfileScreen(
             containerColor = StashColors.SurfaceSolid,
             title = {
                 Text(
-                    text = "Hapus Kategori?",
+                    text = strings.deleteCategoryTitle,
                     style = StashTextStyles.ScreenTitle,
                     color = StashColors.TextPrimary
                 )
             },
             text = {
                 Text(
-                    text = "Kategori \"${target.name}\" akan dihapus. Task yang terhubung tetap tersimpan tanpa badge kategori.",
+                    text = strings.deleteCategoryBody(target.name),
                     style = StashTextStyles.BodyText,
                     color = StashColors.TextSecondaryOnAmbient
                 )
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteCategory = null }) {
-                    Text("Batal", color = StashColors.TextPrimary)
+                    Text(strings.cancel, color = StashColors.TextPrimary)
                 }
             },
             confirmButton = {
@@ -635,7 +721,7 @@ fun ProfileScreen(
                         pendingDeleteCategory = null
                     }
                 ) {
-                    Text("Hapus", color = StashColors.StatusOverdueText)
+                    Text(strings.delete, color = StashColors.StatusOverdueText)
                 }
             }
         )
@@ -651,6 +737,43 @@ fun ProfileScreen(
 }
 
 @Composable
+private fun SettingsChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(StashRadii.Chip)
+    Box(
+        modifier = modifier
+            .defaultMinSize(minHeight = 44.dp)
+            .clip(shape)
+            .background(
+                if (selected) StashColors.AccentSoftBg else StashColors.SurfaceMuted,
+                shape
+            )
+            .border(
+                BorderStroke(
+                    1.dp,
+                    if (selected) StashColors.AccentPrimary else StashColors.BorderSubtle
+                ),
+                shape
+            )
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = StashTextStyles.LabelMuted,
+            color = if (selected) StashColors.AccentPrimary else StashColors.TextPrimary,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
 private fun YearlyHeatmapCard(
     today: LocalDate,
     dailyCounts: Map<LocalDate, Int>,
@@ -658,6 +781,8 @@ private fun YearlyHeatmapCard(
     streakDays: Int,
     onDayClick: (LocalDate) -> Unit
 ) {
+    val strings = StashCopy
+    val palette = LocalStashPalette.current
     val startMonday = remember(today) {
         today.minusWeeks(52).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
@@ -673,14 +798,14 @@ private fun YearlyHeatmapCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Activity 1 Tahun",
+                        text = strings.yearActivityTitle,
                         style = StashTextStyles.TaskTitle,
                         color = StashColors.TextPrimary
                     )
                     Text(
-                        text = "Ketuk kotak tanggal untuk melihat detail",
+                        text = strings.yearActivityHint,
                         style = StashTextStyles.LabelMuted,
                         color = StashColors.TextSecondaryOnAmbient
                     )
@@ -701,7 +826,7 @@ private fun YearlyHeatmapCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "${streakDays}d streak",
+                        text = strings.streakSuffix(streakDays),
                         style = StashTextStyles.MonoMeta,
                         color = StashColors.AccentPrimary
                     )
@@ -729,10 +854,10 @@ private fun YearlyHeatmapCard(
                                     modifier = Modifier
                                         .size(18.dp)
                                         .clip(cellShape)
-                                        .background(heatmapColorForCount(count), cellShape)
+                                        .background(heatmapColorForCount(count, palette), cellShape)
                                         .clickable(role = Role.Button) { onDayClick(date) }
                                         .semantics {
-                                            contentDescription = "$date: $count task selesai"
+                                            contentDescription = "$date: $count"
                                         }
                                 ) {
                                     if (hasOverdue) {
@@ -768,7 +893,7 @@ private fun YearlyHeatmapCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Selesai overdue 7d+",
+                        text = strings.overdueCompletedLegend,
                         style = StashTextStyles.MonoMeta,
                         color = StashColors.TextSecondaryOnAmbient
                     )
@@ -823,6 +948,7 @@ private fun EditNameDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
+    val strings = StashCopy
     var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
 
     AlertDialog(
@@ -830,7 +956,7 @@ private fun EditNameDialog(
         containerColor = StashColors.SurfaceSolid,
         title = {
             Text(
-                text = "Edit Nama Tampilan",
+                text = strings.editNameTitle,
                 style = StashTextStyles.ScreenTitle,
                 color = StashColors.TextPrimary
             )
@@ -846,13 +972,13 @@ private fun EditNameDialog(
                     focusedBorderColor = StashColors.AccentPrimary,
                     unfocusedBorderColor = StashColors.BorderSubtle
                 ),
-                label = { Text("Nama", style = StashTextStyles.LabelMuted) },
-                placeholder = { Text("Masukkan nama kamu", style = StashTextStyles.BodyText) }
+                label = { Text(strings.nameLabel, style = StashTextStyles.LabelMuted) },
+                placeholder = { Text(strings.nameHint, style = StashTextStyles.BodyText) }
             )
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Batal", color = StashColors.TextPrimary)
+                Text(strings.cancel, color = StashColors.TextPrimary)
             }
         },
         confirmButton = {
@@ -861,7 +987,7 @@ private fun EditNameDialog(
                 onClick = { onConfirm(name.trim()) }
             ) {
                 Text(
-                    text = "Simpan",
+                    text = strings.save,
                     color = if (name.isNotBlank()) StashColors.AccentPrimary else StashColors.TextSecondaryOnAmbient
                 )
             }
